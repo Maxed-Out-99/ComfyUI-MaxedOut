@@ -1,8 +1,8 @@
 ﻿// Folder-tree / grid display for the MXD latent loader combos (adapted from
 // pysssss ComfyUI-Custom-Scripts' betterCombos; scoped to MXD nodes only).
 import { app } from "../../../scripts/app.js";
-import { $el } from "../../../scripts/ui.js";
 import { api } from "../../../scripts/api.js";
+import { createElement } from "../lib/mxd_utils_dom.js";
 
 const LOAD_LATENT_I2V_MXD = "LoadLatent_I2V_MXD";
 const LOAD_LATENTS_FROM_FOLDER_I2V_MXD = "LoadLatents_FromFolder_I2V_MXD";
@@ -114,8 +114,8 @@ app.registerExtension({
 			},
 		});
 
-		$el("style", {
-			textContent: `
+		createElement("style", {
+			text: `
 				.pysssss-combo-image {
 					position: absolute;
 					left: 0;
@@ -183,7 +183,7 @@ app.registerExtension({
 			`,
 			parent: document.body,
 		});
-                const imageHost = $el("img.pysssss-combo-image");
+                const imageHost = createElement("img.pysssss-combo-image");
 
 		const positionMenu = (menu, fillWidth) => {
 			// compute best position
@@ -285,8 +285,8 @@ app.registerExtension({
                                         item.textContent = path[path.length - 1];
 					if (path.length > 1) {
 						// Add the prefix path back in so it can be filtered on
-						const prefix = $el("span.pysssss-combo-prefix", {
-							textContent: path.slice(0, -1).join("/") + "/",
+						const prefix = createElement("span.pysssss-combo-prefix", {
+							text: path.slice(0, -1).join("/") + "/",
 						});
 						item.prepend(prefix);
 					}
@@ -319,8 +319,11 @@ app.registerExtension({
 				}
 
 				const createFolderElement = (name) => {
-					const folder = $el("div.litemenu-entry.pysssss-combo-folder", {
-						innerHTML: `<span class="pysssss-combo-folder-arrow">></span> ${name}`,
+					const folder = createElement("div.litemenu-entry.pysssss-combo-folder", {
+						children: [
+							createElement("span.pysssss-combo-folder-arrow", { text: ">" }),
+							document.createTextNode(` ${name}`),
+						],
 						style: { paddingLeft: "5px" },
 					});
 					return folder;
@@ -334,7 +337,7 @@ app.registerExtension({
 						folderElement.style.paddingLeft = `${level * 10 + 5}px`;
 						parentElement.appendChild(folderElement);
 
-						const childContainer = $el("div.pysssss-combo-folder-contents", {
+						const childContainer = createElement("div.pysssss-combo-folder-contents", {
 							style: { display: "none" },
 						});
 

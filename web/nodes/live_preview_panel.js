@@ -1,6 +1,5 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
-import { ComfyButton } from "../../../scripts/ui/components/button.js";
 
 // A single global live-preview panel docked to the right edge of the canvas,
 // toggled by a button in the top-right button cluster (next to Share and
@@ -21,18 +20,9 @@ import { ComfyButton } from "../../../scripts/ui/components/button.js";
 // on top of it. Only the width is yours to set (drag its left edge); that and
 // the open/closed state persist.
 //
-// The toggle button goes through the legacy `app.menu` button groups, whose
-// element core still explicitly mounts into the actionbar's
-// legacy-topbar-container -- but none of ComfyButton's legacy styling is used.
-// `.comfyui-button` renders as a flat grey box next to the themed Vue buttons
-// around it, and ComfyButton's `icon` option emits `mdi mdi-<name>` for a font
-// the frontend no longer ships. So the button is styled from the same CSS
-// custom properties core's own `variant="secondary" size="icon"` buttons
-// resolve to (--secondary-background / --base-foreground / --radius-md), which
-// makes it follow the active colour palette, and the glyph is
-// `icon-[lucide--film]` -- an iconify class that is verified present in the
-// shipped CSS because core uses that icon elsewhere. Made-up icon-[...] classes
-// render nothing: only icons used at build time get compiled in.
+// Core mounts app.menu.element in the action bar. The preview button uses
+// the same theme properties as the neighboring secondary buttons. The film
+// icon is available in the frontend's compiled styles.
 //
 // Backend (system/live_preview.py / nodes/ltx/preview.py) streams frames over
 // its own private MXD_live_preview_start / MXD_live_preview_frame websocket
@@ -179,13 +169,6 @@ function injectStyles() {
 }
 .mxd-topbar-button:hover {
     background-color: var(--secondary-background-hover, #4a4a4a);
-}
-/* ComfyButton nests our icon inside its own <span>; make that a flex row too
-   so the glyph is centred rather than sitting on the text baseline. */
-.mxd-topbar-button > span {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
 }
 .mxd-topbar-button.mxd-lp-active {
     background-color: var(--primary-background, #2d7ff9);
@@ -359,14 +342,10 @@ function restoreLastPreview() {
     if (saved?.url) showSaved(saved.url, saved.label, saved.kind);
 }
 
-const TOGGLE_CLASSES = "mxd-topbar-button mxd-live-preview-toggle";
-
-// Set through ComfyButton's own `classList` prop rather than the element's
-// classList: ComfyButton rewrites className wholesale whenever its hidden or
-// enabled props change, which would silently drop an externally-added class.
 function syncToggleButton() {
     if (!toggleButton) return;
-    toggleButton.classList = isOpen ? `${TOGGLE_CLASSES} mxd-lp-active` : TOGGLE_CLASSES;
+    toggleButton.classList.toggle("mxd-lp-active", isOpen);
+    toggleButton.setAttribute("aria-pressed", String(isOpen));
 }
 
 function addToggleButton() {
@@ -374,18 +353,16 @@ function addToggleButton() {
     injectStyles();
     const icon = document.createElement("i");
     icon.className = "icon-[lucide--film] size-4";
-    toggleButton = new ComfyButton({
-        content: icon,
-        tooltip: "Toggle live preview panel (Ctrl+E)",
-        classList: TOGGLE_CLASSES,
-        action: () => setOpen(!isOpen),
-    });
-    // Straight into app.menu's own flex row, not into one of its
-    // ComfyButtonGroups: a group is `overflow: hidden` with a 4px radius and
-    // strips its children's own rounding, which is the segmented-toolbar look,
-    // not a standalone button. As a direct child it gets the row's gap and
-    // keeps its corners, and nothing already in those groups is touched.
-    app.menu.element.appendChild(toggleButton.element);
+    icon.setAttribute("aria-hidden", "true");
+
+    toggleButton = document.createElement("button");
+    toggleButton.type = "button";
+    toggleButton.className = "mxd-topbar-button mxd-live-preview-toggle";
+    toggleButton.title = "Toggle live preview panel (Ctrl+E)";
+    toggleButton.setAttribute("aria-label", "Toggle live preview panel");
+    toggleButton.addEventListener("click", () => setOpen(!isOpen));
+    toggleButton.appendChild(icon);
+    app.menu.element.appendChild(toggleButton);
     syncToggleButton();
 }
 

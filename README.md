@@ -144,3 +144,11 @@ Maxed Out includes compatible `GetNode` / `SetNode` frontend nodes under
 Set/Get extension is enabled, Maxed Out uses that provider and registers no
 second copy, menus or settings. Existing workflows use the same node keys
 with either pack. Refresh the browser after adding or removing a provider.
+
+### Canvas labels
+
+Add **Label (rgthree)** under **MXD/Utilities** when rgthree-comfy is absent.
+Existing workflows use the same label with either pack. Double-click a label
+to edit its title and styling. Use `\n` in the title for a line break. Clear
+`fontColor` to use ComfyUI's canvas text color. Maxed Out saves a subdued
+placeholder color for labels opened on installations without either provider.

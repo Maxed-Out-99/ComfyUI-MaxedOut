@@ -55,3 +55,32 @@ MXD/Utilities, updates package metadata, and makes the add-node commands
 independent of KJ's other modules. KJ's enabled Set/Get script takes precedence;
 the fallback does not register nodes, settings, menus or hooks alongside it.
 The original SetNode/GetNode keys and KJ settings IDs are retained for compatibility.
+
+## Label frontend node
+
+`web/nodes/mxd_label.js` adapts the canvas layout and styling behavior of
+[rgthree-comfy's Label](https://github.com/rgthree/rgthree-comfy/blob/main/src_web/comfyui/label.ts)
+and retains its workflow key and properties. Maxed Out adds fallback
+registration and subdued colors for missing-node placeholders.
+
+MIT License
+
+Copyright (c) 2023 Regis Gaughan, III (rgthree)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
