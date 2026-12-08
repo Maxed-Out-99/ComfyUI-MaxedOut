@@ -3,7 +3,6 @@
 Registered nodes (only when HAVE_COMFY_API):
   Wan22ImageToVideoMXD           Wan 2.2 Image to Video MXD
   WAN22_I2V_Video_Prep_MXD       WAN 2.2 Video Prep I2V MXD
-  Wan22FirstLastImageToVideoMXD  Wan 2.2 I2V First & Last Frame MXD
 
 These expect pre-sized inputs (use the buckets.py scaler upstream); they do no
 scaling or CLIP-vision of their own.
@@ -13,7 +12,7 @@ from __future__ import annotations
 import torch
 
 import comfy.model_management
-import node_helpers, nodes
+import node_helpers
 
 # Comfy API
 try:
@@ -74,48 +73,6 @@ def build_wan22_i2v_conditioning(positive, negative, vae, length, start_image):
     )
     return positive, negative
 
-
-def build_wan22_flf_conditioning(positive, negative, vae, length, height, width,
-                                 start_image=None, end_image=None):
-    """Bake start and/or end frames into WAN 2.2 conditioning; returns (positive, negative).
-
-    The first/last variant of build_wan22_i2v_conditioning: known frames are
-    pinned at both ends of the clip and the mask frees only the middle. Note the
-    mask layout differs from the plain I2V one -- it is built at full frame rate
-    and folded to (1, 4, t, h, w) rather than (1, 1, t, h, w).
-
-    Split out of Wan22FirstLastImageToVideoMXD so a caller can rebuild the
-    conditioning from crops of the reference frames.
-    """
-    if start_image is None and end_image is None:
-        raise ValueError("at least one of start_image / end_image must be provided.")
-
-    spacial_scale = vae.spacial_compression_encode()
-    latent_length = ((length - 1) // 4) + 1
-
-    image = torch.ones((length, height, width, 3)) * 0.5
-    mask = torch.ones(
-        (1, 1, latent_length * 4, height // spacial_scale, width // spacial_scale)
-    )
-
-    if start_image is not None:
-        image[:start_image.shape[0]] = start_image
-        mask[:, :, :start_image.shape[0] + 3] = 0.0
-
-    if end_image is not None:
-        image[-end_image.shape[0]:] = end_image
-        mask[:, :, -end_image.shape[0]:] = 0.0
-
-    concat_latent_image = vae.encode(image[:, :, :, :3])
-    mask = mask.view(1, mask.shape[2] // 4, 4, mask.shape[3], mask.shape[4]).transpose(1, 2)
-
-    positive = node_helpers.conditioning_set_values(
-        positive, {"concat_latent_image": concat_latent_image, "concat_mask": mask}
-    )
-    negative = node_helpers.conditioning_set_values(
-        negative, {"concat_latent_image": concat_latent_image, "concat_mask": mask}
-    )
-    return positive, negative
 
 
 def _resample_video_frames_to_fps(frames, in_fps, out_fps):
@@ -290,48 +247,6 @@ if HAVE_COMFY_API:
             fps = float(out_frame_rate) if out_frame_rate is not None else 0.0
             return (scaled_video, scaled_frames, fps)
 
-    class Wan22FirstLastImageToVideoMXD(io.ComfyNode):
-        @classmethod
-        def define_schema(cls):
-            return io.Schema(
-                node_id="Wan22FirstLastImageToVideoMXD",
-                display_name="WAN 2.2 First & Last I2V MXD",
-                category="conditioning/video_models",
-                inputs=[
-                    io.Conditioning.Input("positive"),
-                    io.Conditioning.Input("negative"),
-                    io.Vae.Input("vae"),
-                    io.Int.Input("length", default=81, min=1, max=nodes.MAX_RESOLUTION, step=4),
-                    io.Int.Input("batch_size", default=1, min=1, max=4096),
-                    io.Image.Input("start_image", optional=True),
-                    io.Image.Input("end_image", optional=True),
-                ],
-                outputs=[
-                    io.Conditioning.Output(display_name="positive"),
-                    io.Conditioning.Output(display_name="negative"),
-                    io.Latent.Output(display_name="latent"),
-                ],
-            )
-
-        @classmethod
-        def execute(cls, positive, negative, vae, length, batch_size, start_image=None, end_image=None) -> io.NodeOutput:
-            spacial_scale = vae.spacial_compression_encode()
-
-            # Assume incoming images are already pre-sized by upstream nodes.
-            height, width = start_image.shape[1], start_image.shape[2] if start_image is not None else (vae.latent_channels * spacial_scale, vae.latent_channels * spacial_scale)
-
-            latent = torch.zeros(
-                [batch_size, vae.latent_channels, ((length - 1) // 4) + 1, height // spacial_scale, width // spacial_scale],
-                device=comfy.model_management.intermediate_device()
-            )
-
-            positive, negative = build_wan22_flf_conditioning(
-                positive, negative, vae, length, height, width, start_image, end_image
-            )
-
-            out_latent = {"samples": latent}
-            return io.NodeOutput(positive, negative, out_latent)
-
 
 NODE_CLASS_MAPPINGS = {}
 NODE_DISPLAY_NAME_MAPPINGS = {}
@@ -340,10 +255,8 @@ if HAVE_COMFY_API:
     NODE_CLASS_MAPPINGS.update({
         "Wan22ImageToVideoMXD": Wan22ImageToVideoMXD,
         "WAN22_I2V_Video_Prep_MXD": WAN22_I2V_Video_Prep_MXD,
-        "Wan22FirstLastImageToVideoMXD": Wan22FirstLastImageToVideoMXD,
     })
     NODE_DISPLAY_NAME_MAPPINGS.update({
         "Wan22ImageToVideoMXD": "Wan 2.2 Image to Video MXD",
         "WAN22_I2V_Video_Prep_MXD": "WAN 2.2 Video Prep I2V MXD",
-        "Wan22FirstLastImageToVideoMXD": "Wan 2.2 I2V First & Last Frame MXD",
     })

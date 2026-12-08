@@ -41,21 +41,6 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-## Set/Get frontend nodes
-
-`web/nodes/mxd_set_get.js` adapts `web/js/setgetnodes.js` from
-[ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes), licensed under
-GPL-3.0 (full text in the repository-root `LICENSE`). Upstream credits
-[diffus3's SetGet](https://github.com/diffus3/ComfyUI-extensions) as its origin.
-The installed source snapshot used on 2026-11-08 has SHA-256
-`82d4dbcf522c23679e28132a59d907a33bc4c580e1c787afa713e3cae1e0c59d`.
-
-MXD adds provider detection and a singleton guard, places fallback nodes in
-MXD/Utilities, updates package metadata, and makes the add-node commands
-independent of KJ's other modules. KJ's enabled Set/Get script takes precedence;
-the fallback does not register nodes, settings, menus or hooks alongside it.
-The original SetNode/GetNode keys and KJ settings IDs are retained for compatibility.
-
 ## Label frontend node
 
 `web/nodes/mxd_label.js` adapts the canvas layout and styling behavior of

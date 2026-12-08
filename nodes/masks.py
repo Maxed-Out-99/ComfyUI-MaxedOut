@@ -1,14 +1,9 @@
 """Mask and mask-driven image operations.
 
 Registered nodes:
-  LatentHalfMasks               Latent to L/R Masks MXD
-  Get Latent Size               Get Latent Size MXD
   Place Image By Mask           Place Image by Mask MXD
   Crop Image By Mask            Crop Image by Mask MXD
-  SmartCropByMaskMXD            Smart Crop by Mask MXD
-  BboxDetectorCombinedBatchMXD  BBOX Detector Combined Batch MXD
   ImageAndMaskPreviewMXD        Image and Mask Preview MXD
-  SkipIfMaskEmptyMXD            Skip If Mask Empty MXD
 """
 from __future__ import annotations
 import torch, comfy, comfy.utils, folder_paths, random
@@ -16,96 +11,7 @@ import torch.nn.functional as F
 import numpy as np
 from PIL import Image, ImageColor
 from nodes import SaveImage
-from comfy_execution.graph_utils import ExecutionBlocker
 
-########################################################################################################################
-
-class LatentHalfMasks:
-    DESCRIPTION = """Split a latent into left and right half masks."""
-    TITLE = "Latent Half Masks"
-    CATEGORY = "MXD/Latent"
-
-    RETURN_TYPES = ("MASK", "MASK")
-    RETURN_NAMES = ("mask_left", "mask_right")
-    OUTPUT_TOOLTIPS = (
-        "Mask covering the left half of the latent.",
-        "Mask covering the right half of the latent.",
-    )
-    FUNCTION = "make_masks"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "latent": ("LATENT",),
-            }
-        }
-
-    RETURN_TYPES = ("MASK", "MASK")
-    RETURN_NAMES = ("mask_left", "mask_right")
-    FUNCTION = "make_masks"
-    CATEGORY = "MXD/latent"
-
-    def make_masks(self, latent):
-        # Infer width/height from latent (assumes 8x scale)
-        samples = latent.get("samples", None)
-        if samples is None or not isinstance(samples, torch.Tensor):
-            raise ValueError("LatentHalfMasks: invalid latent or missing 'samples' tensor.")
-        h_lat, w_lat = samples.shape[-2], samples.shape[-1]
-        w, h = int(w_lat * 8), int(h_lat * 8)
-
-        # Always vertical, center split, no feather, no swap
-        split_px = w // 2
-        left = torch.zeros((h, w), dtype=torch.float32)
-        right = torch.zeros((h, w), dtype=torch.float32)
-        left[:, :split_px] = 1.0
-        right[:, split_px:] = 1.0
-
-        return left, right
-
-########################################################################################################################
-
-# Get Latent Size
-class GetLatentSizeMXD:
-    DESCRIPTION = """Get image width/height from a latent."""
-    TITLE = "Get Latent Size"
-    CATEGORY = "MXD/Latent"
-
-    RETURN_TYPES = ("INT", "INT")
-    RETURN_NAMES = ("width", "height")
-    OUTPUT_TOOLTIPS = ("Latent-derived image width in pixels.", "Latent-derived image height in pixels.")
-    FUNCTION = "get_size"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "latent": ("LATENT",),
-            }
-        }
-
-    def get_size(self, latent):
-        if isinstance(latent, dict):
-            width = latent.get("width")
-            height = latent.get("height")
-            if width is not None and height is not None:
-                try:
-                    return (int(width), int(height))
-                except Exception:
-                    pass
-
-            samples = latent.get("samples")
-        else:
-            samples = None
-
-        if samples is None or not isinstance(samples, torch.Tensor):
-            raise ValueError("GetLatentSizeMXD: invalid latent or missing 'samples' tensor.")
-
-        channels = samples.shape[1] if samples.dim() >= 2 else 0
-        scale = 16 if channels >= 64 else 8
-
-        h_lat, w_lat = samples.shape[-2], samples.shape[-1]
-        return (int(w_lat * scale), int(h_lat * scale))
 
 ########################################################################################################################
 
@@ -308,117 +214,6 @@ class CropImageByMask:
 
         return (cropped_images, )
 
-########################################################################################################################
-
-class SmartCropByMaskMXD:
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE", ),
-                "mask": ("MASK", ),
-            },
-        }
-
-    RETURN_TYPES = ("IMAGE", )
-    RETURN_NAMES = ("image", )
-    FUNCTION = "crop"
-    CATEGORY = "image/transform"
-    DESCRIPTION = "Slides a square crop window horizontally + vertically to center on subject mask."
-
-    def crop(self, image, mask):
-        B, H, W, C = image.shape
-        mask = mask.round()
-        crops = []
-
-        for b in range(B):
-            mask_b = mask[min(b, mask.shape[0]-1)]
-
-            # Get non-zero rows and columns
-            rows = torch.any(mask_b > 0, dim=1)
-            cols = torch.any(mask_b > 0, dim=0)
-
-            # Default to center
-            center_x = W // 2
-            center_y = H // 2
-
-            # Update center_x from mask if possible
-            if torch.any(cols):
-                x_min, x_max = torch.where(cols)[0][[0, -1]]
-                center_x = (x_min + x_max) // 2
-
-            # Update center_y from mask if possible
-            if torch.any(rows):
-                y_min, y_max = torch.where(rows)[0][[0, -1]]
-                center_y = (y_min + y_max) // 2
-
-            # Compute square crop box
-            side = min(H, W)
-            half = side // 2
-
-            left = max(0, center_x - half)
-            right = min(W, left + side)
-            left = right - side  # clamp again
-
-            top = max(0, center_y - half)
-            bottom = min(H, top + side)
-            top = bottom - side  # clamp again
-
-            # Final crop: safe slicing
-            crop = image[b:b+1, top:bottom, left:right, :]
-            crops.append(crop)
-
-        return (torch.cat(crops, dim=0), )
-
-########################################################################################################################
-
-class BboxDetectorCombinedBatchMXD:
-    DESCRIPTION = "Run an Impact Pack BBOX_DETECTOR combined mask over each image in a batch."
-    CATEGORY = "MXD/Detector"
-    RETURN_TYPES = ("MASK",)
-    RETURN_NAMES = ("mask",)
-    FUNCTION = "detect"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "bbox_detector": ("BBOX_DETECTOR",),
-                "images": ("IMAGE",),
-                "threshold": ("FLOAT", {"default": 0.5, "min": 0.0, "max": 1.0, "step": 0.01}),
-                "dilation": ("INT", {"default": 4, "min": -512, "max": 512, "step": 1}),
-            }
-        }
-
-    def detect(self, bbox_detector, images, threshold=0.5, dilation=4):
-        if images.ndim == 3:
-            images = images.unsqueeze(0)
-        if images.ndim != 4:
-            raise ValueError(f"[BboxDetectorCombinedBatchMXD] Expected IMAGE tensor [B,H,W,C], got shape {tuple(images.shape)}")
-
-        masks = []
-        frame_count, height, width, _ = images.shape
-        pbar = comfy.utils.ProgressBar(frame_count)
-
-        for i in range(frame_count):
-            frame = images[i:i + 1]
-            mask = bbox_detector.detect_combined(frame, threshold, dilation)
-            if mask is None:
-                mask = torch.zeros((height, width), dtype=torch.float32, device="cpu")
-            elif torch.is_tensor(mask):
-                mask = mask.detach().to(dtype=torch.float32, device="cpu")
-            else:
-                mask = torch.as_tensor(mask, dtype=torch.float32, device="cpu")
-
-            if mask.ndim == 3 and mask.shape[0] == 1:
-                mask = mask.squeeze(0)
-            if mask.ndim != 2:
-                raise ValueError(f"[BboxDetectorCombinedBatchMXD] Detector returned unexpected mask shape {tuple(mask.shape)} for frame {i}.")
-
-            masks.append(mask.unsqueeze(0))
-            pbar.update(1)
-
-        return (torch.cat(masks, dim=0),)
 
 ########################################################################################################################
 
@@ -554,47 +349,14 @@ class ImageAndMaskPreviewMXD(SaveImage):
 
 ########################################################################################################################
 
-class SkipIfMaskEmptyMXD:
-    DESCRIPTION = """Blocks downstream nodes (e.g. a KSampler branch) when the input mask has no detected region."""
-    TITLE = "Skip If Mask Empty MXD"
-    CATEGORY = "MXD/Detector"
-    RETURN_TYPES = ("MASK",)
-    RETURN_NAMES = ("mask",)
-    FUNCTION = "gate"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "mask": ("MASK",),
-            },
-        }
-
-    def gate(self, mask):
-        if torch.is_tensor(mask) and torch.any(mask > 0):
-            return (mask,)
-        return (ExecutionBlocker(None),)
-
-########################################################################################################################
-
 NODE_CLASS_MAPPINGS = {
-    "LatentHalfMasks": LatentHalfMasks,
-    "Get Latent Size": GetLatentSizeMXD,
     "Place Image By Mask": PlaceImageByMask,
     "Crop Image By Mask": CropImageByMask,
-    "SmartCropByMaskMXD": SmartCropByMaskMXD,
-    "BboxDetectorCombinedBatchMXD": BboxDetectorCombinedBatchMXD,
     "ImageAndMaskPreviewMXD": ImageAndMaskPreviewMXD,
-    "SkipIfMaskEmptyMXD": SkipIfMaskEmptyMXD,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "LatentHalfMasks": "Latent to L/R Masks MXD",
-    "Get Latent Size": "Get Latent Size MXD",
     "Place Image By Mask": "Place Image by Mask MXD",
     "Crop Image By Mask": "Crop Image by Mask MXD",
-    "SmartCropByMaskMXD": "Smart Crop by Mask MXD",
-    "BboxDetectorCombinedBatchMXD": "BBOX Detector Combined Batch MXD",
     "ImageAndMaskPreviewMXD": "Image and Mask Preview MXD",
-    "SkipIfMaskEmptyMXD": "Skip If Mask Empty MXD",
 }

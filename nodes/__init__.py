@@ -20,15 +20,11 @@ NODE_DISPLAY_NAME_MAPPINGS = {}
 for _name in (
     "latents",
     "resolution",
-    "prompts",
     "krea",
     "masks",
     "media_io",
-    "gifs",
     "comparers",
-    "checkpoints",
     "wan22",
-    "ltx",
 ):
     _mod = _safe_import(_name)
     _class_map, _display_map = _get_mappings(_mod)

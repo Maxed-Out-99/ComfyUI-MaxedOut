@@ -6,13 +6,10 @@ Published compatibility nodes (original mapping keys and input schemas):
 
 Focused editing nodes:
   Krea2ImgEditMXD             Krea2 Img Edit MXD
-  Krea2ImgEditAdvMXD          Krea2 Img Edit Adv MXD
   Krea2TwoImgEditMXD          Krea2 2 Img Edit MXD
-  Krea2EditAdvancedMXD        Krea2 2 Img Edit Adv MXD
   Krea2ImgPromptMXD           Krea2 Img Edit Prompt MXD
   Krea2TwoImgPromptMXD        Krea2 2 Img Edit Prompt MXD
 
-The advanced two-image key retains the advanced node introduced locally.
 All new editors share the same edit path; conditioning and sampling stay separate.
 """
 
@@ -350,52 +347,28 @@ class _KreaEditImplementation:
         return (patched, source_latent)
 
 
-def _edit_inputs(*, two=False, advanced=False):
-    """Build explicit one/two-image schemas without exposing unused image controls."""
-    source = _KreaEditImplementation.INPUT_TYPES()
-    options = source["optional"]
+def _edit_inputs(*, two=False):
+    options = _KreaEditImplementation.INPUT_TYPES()["optional"]
     required = {"model": ("MODEL",)}
     if two:
-        if advanced:
-            required.update({"image_1": source["required"]["image_1"],
-                             "image_2": options["image_2"]})
-        else:
-            required.update({
-                "img_base": ("IMAGE", {"tooltip": "Image to edit. Guides layout and framing; supplies source_latent."}),
-                "img_ref": ("IMAGE", {"tooltip": "Appearance reference with freer placement than the base image."}),
-            })
+        required.update({
+            "img_base": ("IMAGE", {"tooltip": "Image to edit. Guides layout and framing; supplies source_latent."}),
+            "img_ref": ("IMAGE", {"tooltip": "Appearance reference with freer placement than the base image."}),
+        })
+        boost_inputs = (
+            ("img_base_boost", "the base image", "image_1_boost", 1.0),
+            ("img_ref_boost", "the reference image", "image_2_boost", 2.0),
+        )
     else:
         required["image"] = ("IMAGE", {"tooltip": "The image to edit; supplies source_latent."})
+        boost_inputs = (("boost", "the image", "image_1_boost", 1.0),)
     required["vae"] = options["vae"]
+
     controls = {}
-    for i in range(1, 3 if two else 2):
-        if not two:
-            prefix, label = "", "the image"
-        elif advanced:
-            prefix, label = f"image_{i}_", f"Image {i}"
-        elif i == 1:
-            prefix, label = "img_base_", "the base image"
-        else:
-            prefix, label = "img_ref_", "the reference image"
-        boost = options[f"image_{i}_boost"]
-        if two and i == 2:
-            boost[1]["default"] = 2.0
-        boost[1]["tooltip"] = f"Attention strength for {label}. 1.0 = unchanged."
-        controls[prefix + "boost"] = boost
-        if advanced:
-            controls[prefix + "boost_mask"] = (
-                "MASK", {"tooltip": f"Limit the boost for {label} to white areas. This is not an edit or inpainting mask."}
-            )
-            controls[prefix + "position"] = (
-                list(IMAGE_ROLES), {
-                    "default": "Ref" if two and i == 2 else "Base",
-                    "tooltip": (
-                        "Base: follow this image's layout and framing. Ref: use its appearance "
-                        "with freer positioning. "
-                        "This does not change which image supplies source_latent."
-                    ),
-                }
-            )
+    for name, label, source, default in boost_inputs:
+        kind, config = options[source]
+        config.update(default=default, tooltip=f"Attention strength for {label}. 1.0 = unchanged.")
+        controls[name] = (kind, config)
     return {"required": required, "optional": controls}
 
 
@@ -411,20 +384,6 @@ class Krea2ImgEditMXD(_KreaEditImplementation):
         return super().patch(model, image, image_1_boost=boost, vae=vae)
 
 
-class Krea2ImgEditAdvMXD(_KreaEditImplementation):
-    TITLE = "Krea2 Img Edit Adv MXD"
-    DESCRIPTION = "Edit or restage one image with a Base/Ref role, attention boost, and optional boost mask."
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return _edit_inputs(advanced=True)
-
-    def patch(self, model, image, vae, boost=1.0, boost_mask=None, position="Base"):
-        return super().patch(model, image, image_1_boost=boost,
-                             image_1_boost_mask=boost_mask, vae=vae,
-                             image_1_position=position)
-
-
 class Krea2TwoImgEditMXD(_KreaEditImplementation):
     TITLE = "Krea2 2 Img Edit MXD"
     DESCRIPTION = "Edit a base image using a second appearance reference. Base follows layout; Ref allows freer placement."
@@ -437,25 +396,6 @@ class Krea2TwoImgEditMXD(_KreaEditImplementation):
         return super().patch(model, img_base, image_2=img_ref,
                              image_1_boost=img_base_boost, image_2_boost=img_ref_boost,
                              vae=vae, image_1_position="Base", image_2_position="Ref")
-
-
-class Krea2EditAdvancedMXD(_KreaEditImplementation):
-    TITLE = "Krea2 2 Img Edit Adv MXD"
-    DESCRIPTION = "Two images with independent Base/Ref roles, attention boosts, and boost masks. Use Ref for both to restage two subjects."
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return _edit_inputs(two=True, advanced=True)
-
-    def patch(self, model, image_1, image_2=None, image_1_boost=1.0,
-              image_1_boost_mask=None, image_2_boost=2.0, image_2_boost_mask=None,
-              vae=None, image_1_position="Base", image_2_position="Ref"):
-        return super().patch(
-            model, image_1, image_2=image_2,
-            image_1_boost=image_1_boost, image_1_boost_mask=image_1_boost_mask,
-            image_2_boost=image_2_boost, image_2_boost_mask=image_2_boost_mask,
-            vae=vae, image_1_position=image_1_position, image_2_position=image_2_position,
-        )
 
 
 class Krea2EditGroundedEncodeMXD:
@@ -585,9 +525,7 @@ NODE_CLASS_MAPPINGS = {
     "Krea2EditModelPatchMXD": Krea2EditModelPatchMXD,
     "Krea2EditGroundedEncodeMXD": Krea2EditGroundedEncodeMXD,
     "Krea2ImgEditMXD": Krea2ImgEditMXD,
-    "Krea2ImgEditAdvMXD": Krea2ImgEditAdvMXD,
     "Krea2TwoImgEditMXD": Krea2TwoImgEditMXD,
-    "Krea2EditAdvancedMXD": Krea2EditAdvancedMXD,
     "Krea2ImgPromptMXD": Krea2ImgPromptMXD,
     "Krea2TwoImgPromptMXD": Krea2TwoImgPromptMXD,
 }

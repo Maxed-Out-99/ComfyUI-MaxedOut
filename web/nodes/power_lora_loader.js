@@ -4,6 +4,7 @@
 import { app } from "../../../scripts/app.js";
 import { nodeDrawWidth, redrawWidget } from "../lib/mxd_nodes2.js";
 import { drawNumberWidgetPart, isLowQuality } from "../lib/mxd_utils_canvas.js";
+import { attachNodeHelp } from "./node_help.js";
 import {
   MxdPowerLoraLoaderBase,
   PowerLoraBaseWidget,
@@ -24,6 +25,12 @@ class MxdPowerLoraLoader extends MxdPowerLoraLoaderBase {
     type: "combo",
     values: [PROP_VALUE_SHOW_STRENGTHS_SINGLE, PROP_VALUE_SHOW_STRENGTHS_SEPARATE],
   };
+
+  onNodeCreated() {
+    const result = super.onNodeCreated();
+    attachNodeHelp(this, NODE_TYPE);
+    return result;
+  }
 
   constructor(title = NODE_CLASS.title) {
     super(title, "[Power Lora Loader]");

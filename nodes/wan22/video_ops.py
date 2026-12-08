@@ -2,14 +2,10 @@
 
 Registered nodes (always):
   Frames_Select_StartEnd_MXD   Select Frames MXD
-  Frames_Remove_From_Start_MXD Remove Frames MXD
-  GroupVideoFramesMXD          Group Video Frames MXD
+  FramesRemoveMXD              Remove Frames MXD
 
 Registered nodes (only when HAVE_COMFY_API):
   CombineVideos_MXD            Combine Videos MXD
-  CreateAndSaveVideoMXD        Save Video MXD (creates and saves in one node)
-  LoadVideoMXD                 Load Video MXD (also outputs images/audio/fps/
-                               bit_depth, like Get Video Components, in one node)
   SaveVideoMXD                 Save Wan22 Video MXD (merges a prior stage's workflow
                                into the embedded metadata via latent_io helpers)
   PreviewVideoMXD              Preview Video MXD
@@ -17,27 +13,23 @@ Registered nodes (only when HAVE_COMFY_API):
 """
 from __future__ import annotations
 import os
-from fractions import Fraction
 
 import torch
 
 import folder_paths
-import comfy.model_management
-from comfy.utils import ProgressBar
 from comfy.cli_args import args
 
 # Comfy API
 try:
     from comfy_api.latest import io, ui
     from comfy_api.input import VideoInput
-    from comfy_api.input_impl import VideoFromFile, VideoFromComponents
+    from comfy_api.input_impl import VideoFromComponents
     from comfy_api.util import VideoComponents, VideoContainer, VideoCodec
     HAVE_COMFY_API = True
 except Exception as _e:
     io = None
     ui = None
     VideoInput = None
-    VideoFromFile = None
     VideoFromComponents = None
     VideoComponents = None
     VideoContainer = None
@@ -47,30 +39,6 @@ except Exception as _e:
 
 from .latent_io import _merge_prior_workflow_into_current
 
-VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
-
-
-class _VideoEncodingFrames:
-    """Report frames consumed by core's encoder without copying the image batch.
-
-    Used only for saving: the returned VIDEO retains its original image tensor.
-    Core's VideoFromComponents encoder reads shape and iterates these frames.
-    """
-
-    def __init__(self, images, progress):
-        self.images = images
-        self.shape = images.shape
-        self.progress = progress
-
-    def __len__(self):
-        return len(self.images)
-
-    def __iter__(self):
-        for frame in self.images:
-            comfy.model_management.throw_exception_if_processing_interrupted()
-            yield frame
-            # Resuming the iterator means core has encoded/muxed this frame.
-            self.progress.update(1)
 
 
 def _frame_window(total, count, offset, mode):
@@ -187,82 +155,6 @@ class FramesRemoveMXD:
     def main(self, frames=None, count=10, offset=1, mode="start"):
         remaining = _remove_frames_start_end(frames, count=count, offset=offset, mode=mode)
         return (remaining,)
-
-
-# Keep this published node's schema frozen for existing workflows.
-class Frames_Remove_From_Start_MXD:
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "frames": ("IMAGE",),
-                "count": ("INT", {
-                    "default": 10,
-                    "min": 1,
-                    "max": 10000,
-                    "tooltip": "Number of frames to remove from the start"
-                }),
-            },
-        }
-
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("image",)
-    FUNCTION = "main"
-    CATEGORY = "MXD/images"
-
-    def main(self, frames=None, count=10):
-        return (frames[count:].clone(),)
-
-
-class GroupVideoFramesMXD:
-    CATEGORY = "MXD/Video"
-    TITLE = "Group Video Frames (MXD)"
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("IMAGE_GROUPS",)
-    OUTPUT_IS_LIST = (True,)
-    FUNCTION = "group_frames"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "frames": ("IMAGE",),
-                "group_size": ("INT", {"default": 81, "min": 1, "max": 5000, "step": 1}),
-            }
-        }
-
-    def group_frames(self, frames, group_size):
-        import math, torch
-
-        all_frames = list(frames)
-        total = len(all_frames)
-        num_groups = math.ceil(total / group_size)
-        grouped_tensors = []
-
-        for i in range(num_groups):
-            start = i * group_size
-            end = min(start + group_size, total)
-            group = all_frames[start:end]
-
-            clean = []
-            for f in group:
-                # drop redundant singleton batch dim if present
-                if f.ndim == 4 and f.shape[0] == 1:
-                    f = f.squeeze(0)  # (H,W,C)
-                # ensure shape (H,W,C)
-                if f.ndim != 3:
-                    print(f"[GroupVideoFramesMXD] weird frame shape {f.shape}")
-                    continue
-                clean.append(f)
-
-            # stack back to (N,H,W,C)
-            if len(clean) == 0:
-                continue
-            stacked = torch.stack(clean, dim=0)
-            grouped_tensors.append(stacked)
-
-        print(f"[GroupVideoFramesMXD] Split {total} frames into {len(grouped_tensors)} groups of up to {group_size}.")
-        return (grouped_tensors,)
 
 
 if HAVE_COMFY_API:
@@ -396,136 +288,6 @@ if HAVE_COMFY_API:
 
             return (combined_video,)
 
-    # ---------- Load Video MXD ----------
-    class LoadVideoComponentsMXD:
-        """Load a video from /input (videos only).
-
-        Also extracts components (images/audio/fps/bit_depth) inline so this
-        node covers what LoadVideo + GetVideoComponents would otherwise take two
-        nodes to do.
-        """
-
-        CATEGORY = "image/video"
-        FUNCTION = "load"
-        RETURN_TYPES = ("VIDEO", "IMAGE", "AUDIO", "FLOAT", "INT")
-        RETURN_NAMES = ("video", "images", "audio", "fps", "bit_depth")
-        TITLE = "Load Video MXD"
-
-        @classmethod
-        def INPUT_TYPES(cls):
-            return {
-                "required": {
-                    "file": ("COMBO", {
-                        "video_upload": True,
-                    }),
-                }
-            }
-
-        # --- helpers --------------------------------------------------------------
-
-        @staticmethod
-        def _resolve_video_path(file: str) -> str:
-            """
-            Try to resolve `file` in a backwards-compatible way:
-            1. If it's an annotated path, let folder_paths handle it.
-            2. Otherwise treat it as relative to the input directory.
-            """
-            # 1) Try annotated style (old workflows / uploads)
-            try:
-                return folder_paths.get_annotated_filepath(file)
-            except Exception:
-                pass
-
-            # 2) Fall back to /input relative
-            base = folder_paths.get_input_directory()
-            candidate = os.path.join(base, file)
-            if os.path.isfile(candidate):
-                return candidate
-
-            # If all else fails, just return what we got (will error later)
-            return candidate
-
-        @staticmethod
-        def _is_video_file(path: str) -> bool:
-            _, ext = os.path.splitext(path)
-            return ext.lower() in VIDEO_EXTS
-
-        # --- main function --------------------------------------------------------
-
-        def load(self, file: str):
-            video_path = self._resolve_video_path(file)
-
-            if not os.path.isfile(video_path):
-                raise FileNotFoundError(f"[LoadVideoMXD] File not found: {video_path}")
-
-            if not self._is_video_file(video_path):
-                raise ValueError(f"[LoadVideoMXD] Not a video file: {video_path}")
-
-            print(f"[LoadVideoMXD] Loaded exactly: {video_path}")
-            video = VideoFromFile(video_path)
-            components = video.get_components()
-            bit_depth = video.get_bit_depth()
-            return (video, components.images, components.audio, float(components.frame_rate), bit_depth)
-
-        # --- nice-to-haves --------------------------------------------------------
-
-        @classmethod
-        def IS_CHANGED(cls, file: str):
-            try:
-                p = cls._resolve_video_path(file)
-                return os.path.getmtime(p)
-            except Exception:
-                return 0
-
-        @classmethod
-        def VALIDATE_INPUTS(cls, file: str):
-            # First, try the annotated path (for backwards compat)
-            if folder_paths.exists_annotated_filepath(file):
-                resolved = folder_paths.get_annotated_filepath(file)
-                if not cls._is_video_file(resolved):
-                    return f"This node only accepts video files ({', '.join(sorted(VIDEO_EXTS))})."
-                return True
-
-            # Then, try treating it as /input-relative
-            base = folder_paths.get_input_directory()
-            candidate = os.path.join(base, file)
-            if os.path.isfile(candidate):
-                if not cls._is_video_file(candidate):
-                    return f"This node only accepts video files ({', '.join(sorted(VIDEO_EXTS))})."
-                return True
-
-            return f"Invalid video file: {file}"
-
-    # Keep this published node's inputs and outputs frozen for existing workflows.
-    class LoadVideoMXD(LoadVideoComponentsMXD):
-        RETURN_TYPES = ("VIDEO", "STRING")
-        RETURN_NAMES = ("video", "video_path")
-        TITLE = "Load Video MXD"
-
-        @classmethod
-        def INPUT_TYPES(cls):
-            return {
-                "required": {
-                    "file": ("COMBO", {
-                        "video_upload": True,
-                        "remote": {
-                            "route": "/mxd/videos/input",
-                            "refresh_button": True,
-                            "control_after_refresh": "first",
-                        },
-                    }),
-                }
-            }
-
-        def load(self, file: str):
-            video_path = self._resolve_video_path(file)
-            if not os.path.isfile(video_path):
-                raise FileNotFoundError(f"[LoadVideoMXD] File not found: {video_path}")
-            if not self._is_video_file(video_path):
-                raise ValueError(f"[LoadVideoMXD] Not a video file: {video_path}")
-            print(f"[LoadVideoMXD] Loaded exactly: {video_path}")
-            return (VideoFromFile(video_path), video_path)
-
     # ---------- Save Video MXD ----------
     class SaveVideoMXD(io.ComfyNode):
         @classmethod
@@ -597,143 +359,6 @@ if HAVE_COMFY_API:
 
             return io.NodeOutput(ui=ui.PreviewVideo([ui.SavedResult(file, subfolder, io.FolderType.output)]))
 
-    # ---------- Create + Save Video MXD ----------
-    class CreateAndSaveVideoMXD(io.ComfyNode):
-        @classmethod
-        def define_schema(cls):
-            return io.Schema(
-                node_id="CreateAndSaveVideoMXD",
-                display_name="Create and Save Video MXD",
-                search_aliases=["create video", "images to video", "export video"],
-                category="video",
-                description="Creates a video from images and saves it to the ComfyUI output directory.",
-                inputs=[
-                    io.Image.Input("images", tooltip="The images to create a video from."),
-                    io.Float.Input("fps", default=30.0, min=1.0, max=120.0, step=1.0),
-                    io.String.Input(
-                        "filename_prefix",
-                        default="video/ComfyUI",
-                        tooltip="The prefix for the saved file. This may include formatting information.",
-                    ),
-                    io.Combo.Input(
-                        "format",
-                        options=VideoContainer.as_input(),
-                        default="auto",
-                        tooltip="The format to save the video as.",
-                    ),
-                    io.DynamicCombo.Input(
-                        "codec",
-                        options=[
-                            io.DynamicCombo.Option("auto", []),
-                            io.DynamicCombo.Option(
-                                "h264",
-                                [
-                                    io.DynamicCombo.Input(
-                                        "encoding",
-                                        display_name="encoding mode",
-                                        options=[
-                                            io.DynamicCombo.Option("auto", []),
-                                            io.DynamicCombo.Option(
-                                                "re-encode",
-                                                [
-                                                    io.Float.Input(
-                                                        "crf",
-                                                        default=23.0,
-                                                        min=0.0,
-                                                        max=51.0,
-                                                        step=1.0,
-                                                        tooltip="Lower values produce higher quality and larger files.",
-                                                    )
-                                                ],
-                                            ),
-                                        ],
-                                        optional=True,
-                                        tooltip="Automatic preserves compatible H.264 streams. Re-encode applies a custom CRF.",
-                                    )
-                                ],
-                            ),
-                        ],
-                        tooltip="The codec to use for the video.",
-                    ),
-                    io.Audio.Input("audio", optional=True, tooltip="The audio to add to the video."),
-                    io.Int.Input(
-                        "bit_depth",
-                        min=8,
-                        max=10,
-                        default=8,
-                        step=2,
-                        optional=True,
-                        display_mode=io.NumberDisplay.number,
-                        tooltip="10-bit keeps smoother gradients, but some players and nodes may not support it.",
-                    ),
-                ],
-                hidden=[io.Hidden.prompt, io.Hidden.extra_pnginfo],
-                outputs=[io.Video.Output("video")],
-                is_output_node=True,
-            )
-
-        @classmethod
-        def execute(
-            cls,
-            images,
-            fps: float,
-            filename_prefix: str,
-            format: str,
-            codec: io.DynamicCombo.Type,
-            audio=None,
-            bit_depth: int = 8,
-        ) -> io.NodeOutput:
-            video = VideoFromComponents(
-                VideoComponents(images=images, audio=audio, frame_rate=Fraction(fps)),
-                bit_depth=bit_depth,
-            )
-            codec_name = codec["codec"]
-            encoding = codec.get("encoding") or {}
-            width, height = video.get_dimensions()
-            full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(
-                filename_prefix,
-                folder_paths.get_output_directory(),
-                width,
-                height,
-            )
-
-            saved_metadata = None
-            if not args.disable_metadata:
-                metadata = {}
-                if cls.hidden.extra_pnginfo is not None:
-                    metadata.update(cls.hidden.extra_pnginfo)
-                if cls.hidden.prompt is not None:
-                    metadata["prompt"] = cls.hidden.prompt
-                if metadata:
-                    saved_metadata = metadata
-
-            file = f"{filename}_{counter:05}_.{VideoContainer.get_extension(format)}"
-            # Reserve the last step for encoder flush, audio and container close.
-            # Keep the progress adapter out of the VIDEO output and downstream nodes.
-            progress = ProgressBar(len(images) + 1)
-            progress.update_absolute(0)
-            saving_video = VideoFromComponents(
-                VideoComponents(
-                    images=_VideoEncodingFrames(images, progress),
-                    audio=audio,
-                    frame_rate=Fraction(fps),
-                ),
-                bit_depth=bit_depth,
-            )
-            saving_video.save_to(
-                os.path.join(full_output_folder, file),
-                format=VideoContainer(format),
-                codec=codec_name,
-                metadata=saved_metadata,
-                crf=encoding.get("crf"),
-            )
-            progress.update_absolute(progress.total)
-
-            return io.NodeOutput(
-                video,
-                ui=ui.PreviewVideo([ui.SavedResult(file, subfolder, io.FolderType.output)]),
-            )
-
     class PreviewVideoMXD(io.ComfyNode):
         @classmethod
         def define_schema(cls):
@@ -771,33 +396,23 @@ if HAVE_COMFY_API:
 
 
 NODE_CLASS_MAPPINGS = {
-    "Frames_Remove_From_Start_MXD": Frames_Remove_From_Start_MXD,
     "FramesRemoveMXD": FramesRemoveMXD,
-    "GroupVideoFramesMXD": GroupVideoFramesMXD,
     "Frames_Select_StartEnd_MXD": Frames_Select_StartEnd_MXD,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "Frames_Remove_From_Start_MXD": "Remove Frames From Start MXD",
     "FramesRemoveMXD": "Remove Frames MXD",
-    "GroupVideoFramesMXD": "Group Video Frames MXD",
     "Frames_Select_StartEnd_MXD": "Select Frames MXD",
 }
 
 if HAVE_COMFY_API:
     NODE_CLASS_MAPPINGS.update({
         "CombineVideos_MXD": CombineVideos_MXD,
-        "CreateAndSaveVideoMXD": CreateAndSaveVideoMXD,
-        "LoadVideoMXD": LoadVideoMXD,
-        "LoadVideoComponentsMXD": LoadVideoComponentsMXD,
         "SaveVideoMXD": SaveVideoMXD,
         "PreviewVideoMXD": PreviewVideoMXD,
     })
     NODE_DISPLAY_NAME_MAPPINGS.update({
         "CombineVideos_MXD": "Combine Videos MXD",
-        "CreateAndSaveVideoMXD": "Create and Save Video MXD",
-        "LoadVideoMXD": "Load Video MXD",
-        "LoadVideoComponentsMXD": "Load Video + Components MXD",
         "SaveVideoMXD": "Save Video MXD",
         "PreviewVideoMXD": "Preview Video MXD",
     })

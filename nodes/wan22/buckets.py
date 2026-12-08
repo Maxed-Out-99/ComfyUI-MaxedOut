@@ -4,14 +4,11 @@ Registered nodes:
   Wan2_2EmptyLatentImageMXD        Wan 2.2 Empty Latent Image MXD
   wan22EmptyHunyuanLatentVideoMXD  WAN2.2 Empty Latent Video MXD
   WAN22_I2V_Image_Scaler_MXD       Image Scaler Wan 2.2 I2V MXD
-  WAN22_I2V_Match_Resolution_MXD   Match Resolution Wan 2.2 I2V MXD
-  PadImageForOutpaintingMXD        Pad Image for Outpainting MXD
 
 Canonical WAN 2.2 buckets: 480p tier 832x480 / 480x832 / 624x624, 720p tier
 1280x720 / 720x1280 / 1024x1024. All scaling keeps dimensions 16-aligned.
 """
 from __future__ import annotations
-from typing import Tuple
 
 import torch
 
@@ -111,48 +108,6 @@ def _resize_fit_inside(img, out_w, out_h):
     tw, th = _safe_hw(tw, th)
     resized = comfy.utils.common_upscale(img.movedim(-1, 1), tw, th, "bilinear", "center").movedim(1, -1)
     return resized, tw, th
-
-def _validate_image_batch_4d(image, node_name, input_name):
-    if image is None:
-        raise ValueError(f"[{node_name}] '{input_name}' is required.")
-    if not torch.is_tensor(image):
-        raise TypeError(f"[{node_name}] '{input_name}' must be an IMAGE torch tensor, got {type(image).__name__}.")
-    if image.ndim != 4:
-        raise ValueError(f"[{node_name}] '{input_name}' must have shape [T,H,W,C], got {tuple(image.shape)}.")
-    if image.shape[0] <= 0:
-        raise ValueError(f"[{node_name}] '{input_name}' contains zero images/frames.")
-    if image.shape[1] <= 0 or image.shape[2] <= 0 or image.shape[3] <= 0:
-        raise ValueError(f"[{node_name}] '{input_name}' has invalid dimensions {tuple(image.shape)}.")
-    return image
-
-def _resize_to_explicit_resolution(img, out_w, out_h, match_mode="crop_to_match"):
-    """
-    Resize IMAGE batch to an explicit resolution.
-    - crop_to_match: cover + center crop (exact output)
-    - fit_inside_only: preserve AR, no crop (may be smaller)
-    - stretch_exact: force exact output (distorts AR)
-    """
-    out_w = int(out_w)
-    out_h = int(out_h)
-    if out_w <= 0 or out_h <= 0:
-        raise ValueError(f"Invalid target resolution {out_w}x{out_h}.")
-
-    if match_mode == "crop_to_match":
-        return _resize_then_center_crop(img, out_w, out_h)
-
-    if match_mode == "fit_inside_only":
-        _, ih, iw, _ = img.shape
-        s = min(out_w / max(1, iw), out_h / max(1, ih))
-        tw = max(1, min(out_w, int(iw * s)))
-        th = max(1, min(out_h, int(ih * s)))
-        return comfy.utils.common_upscale(img.movedim(-1, 1), tw, th, "bilinear", "center").movedim(1, -1)
-
-    if match_mode == "stretch_exact":
-        return comfy.utils.common_upscale(img.movedim(-1, 1), out_w, out_h, "bilinear", "center").movedim(1, -1)
-
-    raise ValueError(
-        f"Invalid match_mode '{match_mode}'. Expected one of: crop_to_match, fit_inside_only, stretch_exact."
-    )
 
 _WAN22_VALID_RES = {
     (832, 480), (480, 832),
@@ -419,176 +374,15 @@ class WAN22_I2V_Image_Scaler_MXD:
         )
         return (out,)
 
-class WAN22_I2V_Match_Resolution_MXD:
-    """
-    Match a second image (or image batch) to a reference image resolution for WAN 2.2
-    first/last-frame workflows.
-    """
-    TITLE = "WAN 2.2 I2V Match Resolution"
-    CATEGORY = "image/processing"
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("matched_image",)
-    FUNCTION = "match_resolution"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "reference_image": ("IMAGE", {
-                    "tooltip": "Reference size source (usually the first image after WAN bucket scaling)."
-                }),
-                "image_to_match": ("IMAGE", {
-                    "tooltip": "Image or batch to resize using the reference image resolution."
-                }),
-                "match_mode": (["crop_to_match", "fit_inside_only", "stretch_exact"], {
-                    "default": "crop_to_match",
-                    "tooltip": "crop_to_match = exact size via cover+center crop; fit_inside_only = no crop, may be smaller; stretch_exact = exact size with distortion."
-                }),
-                "enforce_wan_bucket": ("BOOLEAN", {
-                    "default": False,
-                    "label_on": "Validate WAN Bucket",
-                    "label_off": "No WAN Validation",
-                    "tooltip": "If enabled, reference_image must already be a WAN 2.2 bucket size."
-                }),
-            }
-        }
-
-    def match_resolution(self, reference_image, image_to_match, match_mode="crop_to_match", enforce_wan_bucket=False):
-        node_name = "WAN22_I2V_Match_Resolution_MXD"
-        reference_image = _validate_image_batch_4d(reference_image, node_name, "reference_image")
-        image_to_match = _validate_image_batch_4d(image_to_match, node_name, "image_to_match")
-
-        _, ref_h, ref_w, _ = reference_image.shape
-
-        if enforce_wan_bucket and not _wan22_is_valid_dim(ref_w, ref_h):
-            raise ValueError(
-                f"[{node_name}] Reference image resolution {ref_w}x{ref_h} is not a valid WAN 2.2 bucket.\n"
-                "Valid WAN 2.2 buckets are:\n"
-                "  - 832x480 / 480x832\n"
-                "  - 1280x720 / 720x1280\n"
-                "  - 624x624 / 1024x1024\n\n"
-                "Recommended workflow:\n"
-                "  1. Scale the first image with 'Image Scaler Wan 2.2 I2V MXD'\n"
-                "  2. Use this node to match the second image to the scaled first image"
-            )
-
-        matched = _resize_to_explicit_resolution(
-            image_to_match,
-            out_w=ref_w,
-            out_h=ref_h,
-            match_mode=match_mode,
-        )
-        return (matched,)
-
-
-class PadImageForOutpaintingMXD:
-    SEARCH_ALIASES = ["extend canvas", "expand image", "outpaint pad"]
-
-    RETURN_TYPES = ("IMAGE", "MASK")
-    FUNCTION = "expand_image"
-    CATEGORY = "image/transform"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE",),
-                "left": ("INT", {"default": 0, "min": 0, "max": nodes.MAX_RESOLUTION, "step": 2}),
-                "top": ("INT", {"default": 0, "min": 0, "max": nodes.MAX_RESOLUTION, "step": 2}),
-                "right": ("INT", {"default": 0, "min": 0, "max": nodes.MAX_RESOLUTION, "step": 2}),
-                "bottom": ("INT", {"default": 0, "min": 0, "max": nodes.MAX_RESOLUTION, "step": 2}),
-                "round_to": (["None", "2", "8", "16", "32", "64"], {"default": "16"}),
-            }
-        }
-
-    @staticmethod
-    def _nearest_multiple(value: int, multiple: int, padded: bool) -> int:
-        if multiple <= 1 or value % multiple == 0:
-            return value
-        lower = (value // multiple) * multiple
-        upper = lower + multiple
-        if lower <= 0:
-            return upper
-        if not padded:
-            return lower
-        return lower if value - lower <= upper - value else upper
-
-    @staticmethod
-    def _axis_plan(size: int, before: int, after: int, multiple: int) -> Tuple[int, int, int, int, int]:
-        target = size + before + after
-        if multiple > 1:
-            target = PadImageForOutpaintingMXD._nearest_multiple(target, multiple, before + after > 0)
-
-        delta = target - (size + before + after)
-        if delta < 0:
-            remove = -delta
-            from_after = min(after, remove)
-            after -= from_after
-            remove -= from_after
-            from_before = min(before, remove)
-            before -= from_before
-            remove -= from_before
-            crop_before = remove // 2
-            crop_after = remove - crop_before
-        else:
-            crop_before = 0
-            crop_after = 0
-            if before > 0 and after > 0:
-                add_before = delta // 2
-                before += add_before
-                after += delta - add_before
-            elif before > 0:
-                before += delta
-            else:
-                after += delta
-
-        final_size = size - crop_before - crop_after + before + after
-        if final_size <= 0:
-            raise ValueError("[PadImageForOutpaintingMXD] Rounding removed the full image on one axis.")
-        return before, after, crop_before, crop_after, final_size
-
-    def expand_image(self, image, left, top, right, bottom, round_to="16"):
-        image = _validate_image_batch_4d(image, "PadImageForOutpaintingMXD", "image")
-        batch, height, width, channels = image.size()
-        multiple = 1 if round_to == "None" else int(round_to)
-
-        left, right, crop_left, crop_right, final_width = self._axis_plan(width, left, right, multiple)
-        top, bottom, crop_top, crop_bottom, final_height = self._axis_plan(height, top, bottom, multiple)
-
-        cropped = image[:, crop_top:height - crop_bottom, crop_left:width - crop_right, :]
-        crop_height = cropped.shape[1]
-        crop_width = cropped.shape[2]
-
-        new_image = torch.full(
-            (batch, final_height, final_width, channels),
-            0.5,
-            dtype=image.dtype,
-            device=image.device,
-        )
-        new_image[:, top:top + crop_height, left:left + crop_width, :] = cropped
-
-        mask = torch.ones(
-            (final_height, final_width),
-            dtype=torch.float32,
-            device=image.device,
-        )
-        mask[top:top + crop_height, left:left + crop_width] = 0.0
-
-        return (new_image, mask.unsqueeze(0))
-
 
 NODE_CLASS_MAPPINGS = {
     "Wan2_2EmptyLatentImageMXD": Wan2_2EmptyLatentImageMXD,
     "wan22EmptyHunyuanLatentVideoMXD": wan22EmptyHunyuanLatentVideoMXD,
     "WAN22_I2V_Image_Scaler_MXD": WAN22_I2V_Image_Scaler_MXD,
-    "WAN22_I2V_Match_Resolution_MXD": WAN22_I2V_Match_Resolution_MXD,
-    "PadImageForOutpaintingMXD": PadImageForOutpaintingMXD,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "Wan2_2EmptyLatentImageMXD": "Wan 2.2 Empty Latent Image MXD",
     "wan22EmptyHunyuanLatentVideoMXD": "WAN2.2 Empty Latent Video MXD",
     "WAN22_I2V_Image_Scaler_MXD": "Image Scaler Wan 2.2 I2V MXD",
-    "WAN22_I2V_Match_Resolution_MXD": "Match Resolution Wan 2.2 I2V MXD",
-    "PadImageForOutpaintingMXD": "Pad Image for Outpainting MXD",
 }

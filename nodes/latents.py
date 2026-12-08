@@ -2,8 +2,6 @@
 
 Registered nodes:
   Flux Empty Latent Image             Flux Empty Latent Image MXD
-  Flux 2 Empty Latent Image           Flux 2 Empty Latent Image MXD
-  Flux Resolution Selector            Flux Resolution Selector MXD
   Sdxl Empty Latent Image             SDXL Empty Latent Image MXD
   ZImageTurboEmptyLatentImage         ZIT Empty Latent Image MXD
   Resolution Selector Empty Latent    Empty Latent Image MXD
@@ -80,81 +78,6 @@ class FluxEmptyLatentImage:
 
         latent = torch.zeros([batch_size, 16, height // 8, width // 8], device=self.device)
         return ({"samples": latent},)
-
-########################################################################################################################
-# Flux 2 Empty Latent Image (Flux2-compatible)
-class Flux2EmptyLatentImage:
-    DESCRIPTION = """Select a Flux resolution and create an empty Flux 2 latent batch."""
-    TITLE = "Flux 2 Empty Latent Image"
-    CATEGORY = "MXD/Latent"
-
-    RESOLUTIONS = FluxEmptyLatentImage.RESOLUTIONS
-
-    def __init__(self):
-        self.device = comfy.model_management.intermediate_device()
-
-    @classmethod
-    def INPUT_TYPES(cls) -> dict:
-        return {
-            "required": {
-                "resolution": (
-                    list(cls.RESOLUTIONS.keys()),
-                    {"default": "Square (1:1) 1024x1024"}
-                ),
-                "vertical": ("BOOLEAN", {"default": False}),
-                "batch_size": (
-                    "INT",
-                    {
-                        "default": 1,
-                        "min": 1,
-                        "max": 4096,
-                        "tooltip": "The number of latent images in the batch."
-                    }
-                )
-            }
-        }
-
-    RETURN_TYPES = ("LATENT",)
-    OUTPUT_TOOLTIPS = ("The empty Flux 2 latent image batch.",)
-    FUNCTION = "generate"
-
-    def generate(self, resolution, vertical, batch_size=1) -> tuple:
-        size = self.RESOLUTIONS.get(resolution)
-        if size is None:
-            raise ValueError(f"'{resolution}' is a header or invalid option.")
-
-        width, height = size
-        if vertical:
-            width, height = height, width
-
-        latent = torch.zeros([batch_size, 128, height // 16, width // 16], device=self.device)
-        return ({"samples": latent},)
-
-########################################################################################################################
-# Flux Resolution Selector (for feeding into FluxEmptyLatentImage)
-class FluxResolutionSelector:
-    DESCRIPTION = """Pick a Flux resolution string for Flux Empty Latent Image."""
-    TITLE = "Flux Resolution Selector"
-    CATEGORY = "MXD/Latent"
-
-    @classmethod
-    def INPUT_TYPES(cls) -> dict:
-        return {
-            "required": {
-                "resolution": (
-                    list(FluxEmptyLatentImage.RESOLUTIONS.keys()),  # Include ALL keys including headers
-                    {"default": "Square (1:1) 1024x1024"}
-                ),
-            }
-        }
-
-    RETURN_TYPES = (list(FluxEmptyLatentImage.RESOLUTIONS.keys()),)
-    RETURN_NAMES = ("resolution",)
-    OUTPUT_TOOLTIPS = ("The selected resolution string for FluxEmptyLatentImage.",)
-    FUNCTION = "select_resolution"
-
-    def select_resolution(self, resolution) -> tuple:
-        return (resolution,)
 
 ########################################################################################################################
 # Sdxl Empty Latent Image
@@ -391,8 +314,6 @@ class ResolutionSelectorEmptyLatentImage:
 
 NODE_CLASS_MAPPINGS = {
     "Flux Empty Latent Image": FluxEmptyLatentImage,
-    "Flux 2 Empty Latent Image": Flux2EmptyLatentImage,
-    "Flux Resolution Selector": FluxResolutionSelector,
     "Sdxl Empty Latent Image": SdxlEmptyLatentImage,
     "ZImageTurboEmptyLatentImage": ZImageTurboEmptyLatentImage,
     "Resolution Selector Empty Latent": ResolutionSelectorEmptyLatentImage,
@@ -400,8 +321,6 @@ NODE_CLASS_MAPPINGS = {
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "Flux Empty Latent Image": "Flux Empty Latent Image MXD",
-    "Flux 2 Empty Latent Image": "Flux 2 Empty Latent Image MXD",
-    "Flux Resolution Selector": "Flux Resolution Selector MXD",
     "Sdxl Empty Latent Image": "SDXL Empty Latent Image MXD",
     "ZImageTurboEmptyLatentImage": "ZIT Empty Latent Image MXD",
     "Resolution Selector Empty Latent": "Empty Latent Image MXD",

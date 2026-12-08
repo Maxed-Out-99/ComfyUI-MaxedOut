@@ -3,19 +3,21 @@ import { api } from "../../../scripts/api.js";
 
 // Node types that get the "run_folder" toggle (declared server-side), mapped
 // to the name of their single-file picker widget.
-const NODE_TYPES = new Map([
+const PACK_NODE_TYPES = new Map([
     ["LoadLatent_I2V_MXD", "latent"],
     ["LoadLatent_I2V_Pipe_MXD", "latent"],
-    ["LoadImageFromFolderMXD", "image"],
-    ["LoadVideoFromFolderMXD", "video"],
 ]);
 
 // Server routes that return a fresh, unfiltered disk scan for a picker kind
 // (flat array of relative paths). Kinds without an entry here just skip the
 // refresh_before_run step, since no such node currently exposes that widget.
-const REFRESH_ROUTES = new Map([
+const PACK_REFRESH_ROUTES = new Map([
     ["latent", "/mxd/latents/files"],
 ]);
+
+// Both packs can supply folder loaders in one graph. Install one queue loop,
+// with a registry that either extension can extend during setup.
+const SHARED_RUN_FOLDER = Symbol.for("MXD.RunFolder");
 
 function getWidget(node, name) {
     return node.widgets?.find((w) => w.name === name);
@@ -31,8 +33,8 @@ function dirOf(path) {
 // Re-scan disk for this node's file kind and swap in the fresh list, so a
 // run_folder loop collected right after sees files a still-running workflow
 // wrote in the meantime instead of whatever the dropdown had cached.
-async function refreshPickerOptions(pickerWidget, kind) {
-    const route = REFRESH_ROUTES.get(kind);
+async function refreshPickerOptions(pickerWidget, kind, refreshRoutes) {
+    const route = refreshRoutes.get(kind);
     if (!route) return;
     try {
         const resp = await api.fetchApi(route);
@@ -94,14 +96,14 @@ function participatesInRun(node) {
 
 // Build the per-step driver for one run_folder node: walk its picker widget
 // across every file sitting in the same folder as the current selection.
-async function runFolderDriver(node, pickerName) {
+async function runFolderDriver(node, pickerName, refreshRoutes) {
     const runWidget = getWidget(node, "run_folder");
     const pickerWidget = getWidget(node, pickerName);
     if (!runWidget || !pickerWidget || !runWidget.value) return null;
 
     const refreshWidget = getWidget(node, "refresh_before_run");
     if (refreshWidget?.value) {
-        await refreshPickerOptions(pickerWidget, pickerName);
+        await refreshPickerOptions(pickerWidget, pickerName, refreshRoutes);
     }
 
     const originalValue = pickerWidget.value;
@@ -123,15 +125,15 @@ async function runFolderDriver(node, pickerName) {
 // Collect every node currently asking for a multi-run loop. All of them
 // advance together, so a mixed graph runs max(steps) times with each node
 // clamping to its own last entry.
-async function collectActiveDrivers() {
+async function collectActiveDrivers({ nodeTypes, refreshRoutes }) {
     const nodes = app.graph?._nodes || [];
     const active = [];
 
     for (const node of nodes) {
-        const pickerName = NODE_TYPES.get(node.comfyClass);
+        const pickerName = nodeTypes.get(node.comfyClass);
         if (!pickerName || !participatesInRun(node)) continue;
 
-        const driver = await runFolderDriver(node, pickerName);
+        const driver = await runFolderDriver(node, pickerName, refreshRoutes);
         if (driver) active.push(driver);
     }
 
@@ -142,10 +144,17 @@ app.registerExtension({
     name: "ComfyUI-MaxedOut.RunFolder",
 
     setup() {
+        const existing = app[SHARED_RUN_FOLDER];
+        const registry = existing ?? { nodeTypes: new Map(), refreshRoutes: new Map() };
+        for (const [type, picker] of PACK_NODE_TYPES) registry.nodeTypes.set(type, picker);
+        for (const [kind, route] of PACK_REFRESH_ROUTES) registry.refreshRoutes.set(kind, route);
+        if (existing) return;
+        app[SHARED_RUN_FOLDER] = registry;
+
         const originalQueuePrompt = app.queuePrompt.bind(app);
 
         app.queuePrompt = async function (...args) {
-            const active = await collectActiveDrivers();
+            const active = await collectActiveDrivers(registry);
             if (!active.length) {
                 return originalQueuePrompt(...args);
             }

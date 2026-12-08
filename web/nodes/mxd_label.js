@@ -4,7 +4,7 @@ import { app } from "../../../scripts/app.js";
 const LABEL_KEY = "Label (rgthree)";
 const TRANSPARENT = "transparent";
 
-class MxdLabel extends LGraphNode {
+export class MxdLabel extends LGraphNode {
     static title = LABEL_KEY;
     static desc = "Floating workflow text. Use the Title for text and \\n for line breaks.";
     static title_mode = LiteGraph.NO_TITLE;
