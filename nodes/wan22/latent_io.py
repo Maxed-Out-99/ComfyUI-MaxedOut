@@ -16,8 +16,9 @@ workflow + KSampler params in safetensors metadata; conditioning goes in a
 so the second stage can resume with matching parameters.
 """
 from __future__ import annotations
-import os, re, glob, json, hashlib, copy
+import os, re, json, hashlib, copy
 from collections import deque
+from pathlib import Path
 from typing import Any, Dict, Tuple, Optional, List, Union
 
 import torch
@@ -33,6 +34,42 @@ from aiohttp import web
 from ..shared.metadata import _safe_json_loads
 from ..shared.paths import _sort_paths_newest_first, _strip_counter
 from ..shared.routes import register_get_route
+
+
+def _latent_root() -> Path:
+    return (Path(folder_paths.get_input_directory()) / "latents").resolve()
+
+
+def _resolve_latent_file(latent: str) -> Path:
+    root = _latent_root()
+    relative = Path(latent)
+    if relative.parts and relative.parts[0] == "latents":
+        relative = Path(*relative.parts[1:])
+    path = root / relative
+    if relative.anchor or path.suffix.lower() != ".latent" or not path.resolve().is_relative_to(root):
+        raise ValueError("Invalid WAN latent file path")
+    return path
+
+
+def _conditioning_path(latent_path) -> Path:
+    path = Path(latent_path).with_suffix(".cond.pt")
+    if not path.resolve().is_relative_to(_latent_root()):
+        raise ValueError("Invalid WAN conditioning file path")
+    return path
+
+
+def _list_latent_files(base) -> List[str]:
+    base = Path(base).resolve()
+    files = []
+    for directory, subdirs, filenames in os.walk(base):
+        folder = Path(directory)
+        # Skip directory links, including junctions, to stay in the tree and avoid cycles.
+        subdirs[:] = [name for name in subdirs if (folder / name).resolve() == folder / name]
+        for filename in filenames:
+            path = folder / filename
+            if path.suffix.lower() == ".latent" and path.resolve().is_relative_to(base):
+                files.append(str(path))
+    return files
 
 
 def _sort_latent_options_by_folder(options: List[str], root: str = "") -> List[str]:
@@ -72,7 +109,7 @@ def _list_latent_subfolders(latents_root: str) -> List[str]:
     List latent subfolders recursively (e.g. "a", "a/b"), newest first by
     latest latent mtime in each branch.
     """
-    files = glob.glob(os.path.join(latents_root, "**", "*.latent"), recursive=True)
+    files = _list_latent_files(latents_root)
     if not files:
         return []
 
@@ -110,9 +147,9 @@ async def mxd_list_latent_files(request):
     workflow is writing concurrently, instead of relying on the dropdown
     list captured whenever the node's combo was last populated.
     """
-    latents_root = os.path.join(folder_paths.get_input_directory(), "latents")
-    os.makedirs(latents_root, exist_ok=True)
-    files = glob.glob(os.path.join(latents_root, "**", "*.latent"), recursive=True)
+    latents_root = _latent_root()
+    latents_root.mkdir(parents=True, exist_ok=True)
+    files = _list_latent_files(latents_root)
     options = [os.path.relpath(f, latents_root).replace(os.sep, "/") for f in files]
     options = _sort_latent_options_by_folder(options, latents_root)
     return web.json_response(options)
@@ -584,6 +621,9 @@ def _save_i2v_latent_bundle(
     )
 
     latent_path = os.path.join(full_output_folder, f"{filename}_{counter:05}_.latent")
+    if not Path(latent_path).resolve().is_relative_to(_latent_root()):
+        raise ValueError("Invalid WAN latent output path")
+    cond_path = _conditioning_path(latent_path)
     payload = {
         "latent_tensor": samples["samples"].contiguous(),
         "latent_format_version_0": torch.tensor([]),
@@ -593,17 +633,13 @@ def _save_i2v_latent_bundle(
     sidecar = {"positive": positive, "negative": negative}
     if isinstance(sidecar_extra, dict):
         sidecar.update(sidecar_extra)
-    torch.save(sidecar, latent_path.replace(".latent", ".cond.pt"))
+    torch.save(sidecar, cond_path)
     return latent_path
 
 
 def _load_i2v_conditioning_sidecar(latent_path):
-    cond_path = latent_path.replace(".latent", ".cond.pt")
-    if not os.path.exists(cond_path):
-        return [], [], {}
-
     try:
-        data = torch.load(cond_path, map_location="cpu")
+        data = torch.load(_conditioning_path(latent_path), map_location="cpu", weights_only=True)
     except Exception:
         return [], [], {}
 
@@ -911,9 +947,9 @@ class LoadLatent_I2V_MXD:
 
     @classmethod
     def INPUT_TYPES(s):
-        latents_root = os.path.join(folder_paths.get_input_directory(), "latents")
-        os.makedirs(latents_root, exist_ok=True)
-        files = glob.glob(os.path.join(latents_root, "**", "*.latent"), recursive=True)
+        latents_root = _latent_root()
+        latents_root.mkdir(parents=True, exist_ok=True)
+        files = _list_latent_files(latents_root)
         # Clean dropdown display (no "latents/" prefix)
         options = [os.path.relpath(f, latents_root).replace(os.sep, "/") for f in files]
         # Group by folder so the combo's prev/next arrows walk one folder at a time.
@@ -947,12 +983,14 @@ class LoadLatent_I2V_MXD:
 
     @classmethod
     def IS_CHANGED(s, latent):
-        # Fix path lookup (add "latents/" prefix back)
-        p = folder_paths.get_annotated_filepath(f"latents/{latent}")
+        p = _resolve_latent_file(latent)
         m = hashlib.sha256()
         with open(p, "rb") as f:
             m.update(f.read())
-        side = p.replace(".latent", ".cond.pt")
+        try:
+            side = _conditioning_path(p)
+        except ValueError:
+            return m.digest().hex()
         if os.path.exists(side):
             with open(side, "rb") as f:
                 m.update(f.read())
@@ -960,19 +998,14 @@ class LoadLatent_I2V_MXD:
 
     @classmethod
     def VALIDATE_INPUTS(s, latent):
-        check_path = latent if latent.startswith("latents/") else f"latents/{latent}"
         try:
-            folder_paths.get_annotated_filepath(check_path)
-        except Exception:
+            _resolve_latent_file(latent)
+        except (OSError, RuntimeError, ValueError):
             return f"Invalid latent file: {latent}"
         return True
 
     def load(self, latent, run_folder=False, refresh_before_run=False):
-        # Ensure we prepend "latents/" if missing, but don't duplicate it
-        if not latent.startswith("latents/"):
-            latent_path = folder_paths.get_annotated_filepath(f"latents/{latent}")
-        else:
-            latent_path = folder_paths.get_annotated_filepath(latent)
+        latent_path = str(_resolve_latent_file(latent))
 
         sample_dict, meta, _ = _load_latent_file(latent_path)
         t = sample_dict["samples"]
@@ -1072,7 +1105,7 @@ class LoadLatents_FromFolder_I2V_MXD:
     @classmethod
     def INPUT_TYPES(s):
         # Same folder logic as the single loader
-        latents_root = os.path.join(folder_paths.get_input_directory(), "latents")
+        latents_root = _latent_root()
         os.makedirs(latents_root, exist_ok=True)
         subs = [""] + _list_latent_subfolders(latents_root)
 
@@ -1101,9 +1134,12 @@ class LoadLatents_FromFolder_I2V_MXD:
         return {"required": {"subfolder": (subs, )}}
 
     def load_batch_i2v(self, subfolder):
-        latents_root = os.path.join(folder_paths.get_input_directory(), "latents")
-        base = os.path.join(latents_root, subfolder) if subfolder else latents_root
-        files = glob.glob(os.path.join(base, "**", "*.latent"), recursive=True)
+        latents_root = _latent_root()
+        relative = Path(subfolder)
+        base = (latents_root / relative).resolve()
+        if relative.anchor or not base.is_relative_to(latents_root):
+            raise ValueError("Invalid WAN latent folder path")
+        files = _list_latent_files(base)
         files = _sort_paths_newest_first(files)
         if not files:
             raise RuntimeError(f"[LoadLatents_FromFolder_I2V_MXD] No .latent files found in '{base}'.")

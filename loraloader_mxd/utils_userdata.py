@@ -80,9 +80,11 @@ def save_userdata_json(rel_path: str, data: dict):
 
 
 def clean_path(rel_path: str):
-  """Cleans a relative path by splitting on forward slash and os.path.joining."""
-  cleaned = USERDATA
-  paths = rel_path.split('/')
-  for path in paths:
-    cleaned = cleaned / path
-  return str(cleaned)
+  """Resolves a cache file path within the userdata directory."""
+  relative = Path(rel_path)
+  root = USERDATA.resolve()
+  candidate = root / relative
+  resolved = candidate.resolve()
+  if relative.anchor or resolved == root or not resolved.is_relative_to(root):
+    raise ValueError("Invalid LoRA userdata path")
+  return str(candidate)

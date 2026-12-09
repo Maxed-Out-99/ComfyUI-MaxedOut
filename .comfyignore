@@ -1,0 +1,4 @@
+# Developer tools and the standalone GitHub installer are distributed separately.
+/.github/
+/scripts/
+/Install-or-Update-MaxedOut.bat
