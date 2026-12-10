@@ -178,23 +178,23 @@ export const NODE_HELP = new Map(Object.entries({
     ],
     "Krea2ImgEditMXD": [
         "Krea2 Img Edit MXD",
-        "Patch a Krea 2 model for a single-image edit. The node returns the patched model and a source latent from that image for a separate sampler.",
-        "Use the same image in Krea2 Img Edit Prompt MXD to tell the sampler what to change. Raise the boost to increase attention to the image, or leave it at 1.0 for neutral weighting.",
+        "This node keeps everyday Krea 2 image edits simple.",
+        "Based on Conrad Locke’s ComfyUI-Krea2Edit project.",
     ],
     "Krea2ImgPromptMXD": [
         "Krea2 Img Edit Prompt MXD",
-        "Encode an edit instruction with the same image you connect to Krea2 Img Edit MXD. Send the conditioning output to the sampler alongside the patched model.",
-        "For example, enter ‘change the jacket to red’ with the source photo connected. Vision encoding caps its longest side at 768 px. The source image stays at its original size.",
+        "This node keeps prompting simple for everyday Krea 2 edits with one image.",
+        "Based on Conrad Locke’s ComfyUI-Krea2Edit project.",
     ],
     "Krea2TwoImgEditMXD": [
         "Krea2 2 Img Edit MXD",
-        "Edit a base image using a second image as an appearance reference. The base guides layout and supplies the source latent, while the reference has freer placement.",
-        "For example, use a room as the base and a chair as the reference. Match that order in Krea2 2 Img Edit Prompt MXD and adjust the two boosts to control each image’s influence.",
+        "This node keeps everyday Krea 2 image edits simple when a second image is needed as a reference.",
+        "Based on Conrad Locke’s ComfyUI-Krea2Edit project.",
     ],
     "Krea2TwoImgPromptMXD": [
         "Krea2 2 Img Edit Prompt MXD",
-        "Encode a Krea 2 instruction with a base image and an appearance reference. Connect both images in the same order as Krea2 2 Img Edit MXD and send the conditioning to the sampler.",
-        "For example, ask it to put the chair from the reference into the base room. Vision encoding caps each reference at 768 px on its longest side.",
+        "This node keeps prompting simple for everyday Krea 2 edits that use a second image as a reference.",
+        "Based on Conrad Locke’s ComfyUI-Krea2Edit project.",
     ],
     "Label (rgthree)": [
         "Label (rgthree)",

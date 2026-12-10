@@ -14,11 +14,10 @@ import { api } from "../../../scripts/api.js";
 //
 // It was previously a free-floating window you had to drag into place and
 // collapse to get out of the way. It's now pinned: it tracks the canvas
-// element's own bounding box, so it lines up with the top and bottom of the
-// graph area and -- because core's splitter shrinks the canvas when the
+// element's own bounding box and the docked toolbar, so it stays below the
+// controls and -- because core's splitter shrinks the canvas when the
 // properties panel opens -- it slides over to sit beside that panel instead of
-// on top of it. Only the width is yours to set (drag its left edge); that and
-// the open/closed state persist.
+// on top of it. The width persists when you resize it by dragging its left edge.
 //
 // Core mounts app.menu.element in the action bar. The preview button uses
 // the same theme properties as the neighboring secondary buttons. The film
@@ -36,17 +35,19 @@ import { api } from "../../../scripts/api.js";
 // in an <img> with no playback chrome to pretend otherwise.
 
 const STORAGE_LAST = "MXD.LastLivePreview";
-const STORAGE_OPEN = "MXD.LivePreviewOpen";
 const STORAGE_WIDTH = "MXD.LivePreviewWidth";
 
+export const SETTING_ENABLED = "MXD.VideoPreview";
 const SETTING_AUTO_OPEN = "MXD.LivePreviewAutoOpen";
 const COMMAND_TOGGLE = "MXD.ToggleLivePreviewPanel";
 
 const MIN_WIDTH = 220;
 const DEFAULT_WIDTH = 360;
 const HANDLE_WIDTH = 6;
+const TOP_TOOLBAR_SELECTOR = '[data-testid="top-menu-actionbars"]';
 
 let panelEl, titleEl, bodyEl, canvasEl, videoEl, imageEl, statusEl, toggleButton;
+let geometryObserver, observedToolbar;
 let frames = [];
 let currentId = null;
 let playTimer = null;
@@ -73,6 +74,10 @@ function store(key, value) {
     }
 }
 
+function isEnabled() {
+    return app.ui.settings.getSettingValue(SETTING_ENABLED) === true;
+}
+
 function nodeLabelFor(id) {
     const shortId = String(id ?? "").split(":")[0];
     const node = app.graph?._nodes_by_id?.[shortId] ?? app.graph?.getNodeById?.(shortId);
@@ -86,15 +91,25 @@ function canvasRect() {
     return rect;
 }
 
-// Pin to the canvas rather than the viewport, so the panel lands inside the
-// graph area: below whatever menu layout is active, above the bottom panel,
-// and to the left of the properties panel when core's splitter opens it.
+// The floating top controls can overlap the graph canvas. Use the docked
+// toolbar's lower edge while keeping the canvas's right and bottom edges.
 function syncGeometry() {
     if (!panelEl || !isOpen) return;
     const rect = canvasRect();
     if (!rect) return;
-    panelEl.style.top = `${rect.top}px`;
-    panelEl.style.height = `${rect.height}px`;
+    const toolbar = document.querySelector(TOP_TOOLBAR_SELECTOR);
+    if (toolbar !== observedToolbar) {
+        if (observedToolbar) geometryObserver?.unobserve(observedToolbar);
+        if (toolbar) geometryObserver?.observe(toolbar);
+        observedToolbar = toolbar;
+    }
+    const toolbarRect = toolbar?.getBoundingClientRect();
+    const top = toolbarRect?.height > 0
+        ? clamp(toolbarRect.bottom, rect.top, rect.bottom)
+        : rect.top;
+    panelEl.style.top = `${top}px`;
+    panelEl.style.height = `${rect.bottom - top}px`;
+    panelEl.style.visibility = top < rect.bottom ? "" : "hidden";
     panelEl.style.right = `${Math.max(0, window.innerWidth - rect.right)}px`;
     panelEl.style.width = `${clamp(width, MIN_WIDTH, Math.max(MIN_WIDTH, rect.width - 40))}px`;
 }
@@ -237,7 +252,6 @@ function buildPanel() {
     videoEl.controls = true;
     videoEl.loop = true;
     videoEl.muted = true;
-    videoEl.autoplay = true;
     videoEl.playsInline = true;
 
     imageEl = document.createElement("img");
@@ -255,16 +269,18 @@ function buildPanel() {
     makeResizable(gripEl);
     window.addEventListener("resize", syncGeometry);
     const canvas = app.canvasEl ?? document.getElementById("graph-canvas");
-    if (canvas && typeof ResizeObserver !== "undefined") {
-        new ResizeObserver(syncGeometry).observe(canvas);
+    if (typeof ResizeObserver !== "undefined") {
+        geometryObserver = new ResizeObserver(syncGeometry);
+        if (canvas) geometryObserver.observe(canvas);
     }
 }
 
 function setOpen(open) {
-    buildPanel();
+    if (open && !isEnabled()) return;
+    if (open) buildPanel();
+    if (!panelEl) return;
     isOpen = open;
     panelEl.style.display = open ? "flex" : "none";
-    store(STORAGE_OPEN, open ? "1" : "0");
     syncToggleButton();
     // Playback is suspended while hidden; a run that finished (or is still
     // going) behind a closed panel picks up where it left off on reopen.
@@ -331,15 +347,20 @@ function showSaved(url, label, kind) {
 }
 
 function restoreLastPreview() {
-    buildPanel();
     let saved = null;
     try {
         saved = JSON.parse(localStorage.getItem(STORAGE_LAST) || "null");
     } catch (e) {
         // ignore corrupt storage
     }
-    setOpen(localStorage.getItem(STORAGE_OPEN) === "1");
-    if (saved?.url) showSaved(saved.url, saved.label, saved.kind);
+    if (saved?.url) {
+        buildPanel();
+        showSaved(saved.url, saved.label, saved.kind);
+    } else if (panelEl) {
+        showOnly(null);
+        titleEl.textContent = "Live Preview";
+        statusEl.textContent = "";
+    }
 }
 
 function syncToggleButton() {
@@ -366,6 +387,20 @@ function addToggleButton() {
     syncToggleButton();
 }
 
+export function syncPreviewAvailability(enabled) {
+    if (enabled === true) {
+        addToggleButton();
+        restoreLastPreview();
+    } else {
+        setOpen(false);
+        toggleButton?.remove();
+        toggleButton = null;
+        currentId = null;
+        frames = [];
+        isLive = false;
+    }
+}
+
 let listenersAttached = false;
 function attachListeners() {
     if (listenersAttached) return;
@@ -373,14 +408,14 @@ function attachListeners() {
 
     api.addEventListener("MXD_live_preview_start", (event) => {
         const detail = event.detail;
-        if (detail?.id == null) return;
+        if (!isEnabled() || detail?.id == null) return;
 
         buildPanel();
         currentId = detail.id;
         frames = new Array(detail.length);
         liveRate = detail.rate;
         isLive = true;
-        if (!isOpen && app.ui.settings.getSettingValue(SETTING_AUTO_OPEN) !== false) setOpen(true);
+        if (!isOpen && app.ui.settings.getSettingValue(SETTING_AUTO_OPEN) === true) setOpen(true);
         titleEl.textContent = nodeLabelFor(detail.id);
         statusEl.textContent = "Live";
         startCanvasPlayback(detail.rate);
@@ -390,17 +425,18 @@ function attachListeners() {
     // so opening it mid-run shows the current state immediately.
     api.addEventListener("MXD_live_preview_frame", (event) => {
         const detail = event.detail;
-        if (!detail || detail.id !== currentId || !frames.length) return;
+        if (!isEnabled() || !detail || detail.id !== currentId || !frames.length) return;
+        const buffer = frames;
         const img = new Image();
         img.onload = () => {
-            frames[detail.index] = img;
+            buffer[detail.index] = img;
         };
         img.src = detail.data;
     });
 
     api.addEventListener("MXD_live_preview_saved", (event) => {
         const detail = event.detail;
-        if (!detail?.filename) return;
+        if (!isEnabled() || !detail?.filename) return;
 
         const url = api.apiURL(
             `/view?filename=${encodeURIComponent(detail.filename)}` +
@@ -439,14 +475,12 @@ app.registerExtension({
             id: SETTING_AUTO_OPEN,
             category: ["MXD", "Sampling", "Live Preview Auto Open"],
             name: "Open the live preview panel automatically when sampling starts",
-            tooltip: "Off means the panel only appears when you click its button in the top-right toolbar; previews still stream into it in the background either way.",
+            tooltip: "When off, use the toolbar button or Ctrl+E to open the panel. Previews keep streaming while the panel is closed.",
             type: "boolean",
-            defaultValue: true,
+            defaultValue: false,
         });
 
         attachListeners();
-        addToggleButton();
-        restoreLastPreview();
     },
 });
 

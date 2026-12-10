@@ -20,7 +20,8 @@ latent_rgb_factors, no taesd decoder name) fall back to the taeltx decoder in
 previews on any sampler, no extra node to wire in.
 
 Enabled per-run via the `MXD_latentpreview` flag in the workflow's
-extra_pnginfo, set by web/nodes/video_preview.js.
+extra_pnginfo, set by web/nodes/video_preview.js. The optional
+`MXD_keepstandardpreview` flag also forwards the core sampler thumbnail.
 
 Also patches `latent_preview.prepare_callback` to save the final frame batch
 of any run with this preview enabled to `<output_dir>/live_previews/` (see
@@ -63,6 +64,7 @@ _DEFAULT_RATE = 8
 
 _FLAG_ENABLED = "MXD_latentpreview"
 _FLAG_RATE = "MXD_latentpreviewrate"
+_FLAG_KEEP_STANDARD = "MXD_keepstandardpreview"
 
 
 def _ltx_fallback(latent_format, rate):
@@ -118,13 +120,14 @@ def _decode_frames(previewer, x0):
 
 
 class _MXDAnimatedPreviewer:
-    """Wraps a core LatentPreviewer to stream a cycling batch of frames instead of one still."""
+    """Stream a cycling batch of frames and optionally return the core thumbnail."""
 
-    def __init__(self, previewer, rate=_DEFAULT_RATE):
+    def __init__(self, previewer, rate=_DEFAULT_RATE, keep_standard=False):
         self.first_preview = True
         self.last_time = 0.0
         self.c_index = 0
         self.rate = rate
+        self.standard_previewer = previewer if keep_standard else None
         if hasattr(previewer, "taesd"):
             self.taesd = previewer.taesd
         elif hasattr(previewer, "latent_rgb_factors"):
@@ -135,6 +138,12 @@ class _MXDAnimatedPreviewer:
             raise ValueError("Unsupported preview type for MXD animated previews")
 
     def decode_latent_to_preview_image(self, preview_format, x0):
+        self._stream_frames(x0)
+        if self.standard_previewer is not None:
+            return self.standard_previewer.decode_latent_to_preview_image(preview_format, x0)
+        return None
+
+    def _stream_frames(self, x0):
         if x0.ndim == 5:
             x0 = x0.movedim(2, 1)
             x0 = x0.reshape((-1,) + x0.shape[-3:])
@@ -145,7 +154,7 @@ class _MXDAnimatedPreviewer:
         if num_previews > num_images:
             num_previews = num_images
         elif num_previews <= 0:
-            return None
+            return
         if self.first_preview:
             self.first_preview = False
             _serv.send_sync(
@@ -159,7 +168,6 @@ class _MXDAnimatedPreviewer:
             frames = x0[self.c_index:self.c_index + num_previews]
         self._send_frames(frames, self.c_index, num_images)
         self.c_index = (self.c_index + num_previews) % num_images
-        return None
 
     def _send_frames(self, image_tensor, ind, leng):
         image_tensor = _decode_frames(self, image_tensor)
@@ -207,9 +215,11 @@ def _install_hook():
         try:
             extra = _running_extra()
             enabled = bool(extra.get(_FLAG_ENABLED, False))
+            keep_standard = extra.get(_FLAG_KEEP_STANDARD) is True
             rate = extra.get(_FLAG_RATE) or _RATES.get(latent_format.__class__.__name__, _DEFAULT_RATE)
         except Exception:
             enabled = False
+            keep_standard = False
             rate = _DEFAULT_RATE
 
         if not enabled:
@@ -221,7 +231,7 @@ def _install_hook():
             return _ltx_fallback(latent_format, rate) or previewer
 
         try:
-            return _MXDAnimatedPreviewer(previewer, rate)
+            return _MXDAnimatedPreviewer(previewer, rate, keep_standard)
         except ValueError:
             return previewer
 

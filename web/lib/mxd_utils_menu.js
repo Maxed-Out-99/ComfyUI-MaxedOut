@@ -63,6 +63,7 @@ function decorateChooserAsTree(menuEl) {
   const folderMap = new Map();
   const rootItems = [];
   const itemsSymbol = Symbol("items");
+  const filter = menuEl.querySelector(".comfy-context-menu-filter");
 
   for (const item of items) {
     const dataValue = item.getAttribute("data-value") ?? item.textContent ?? "";
@@ -121,13 +122,13 @@ function decorateChooserAsTree(menuEl) {
       childContainer.className = "mxd-chooser-folder-contents";
       childContainer.style.display = "none";
 
+      insertFolderStructure(childContainer, content, level + 1);
       const childItems = content.get(itemsSymbol) || [];
       for (const item of childItems) {
         item.style.paddingLeft = `${(level + 1) * 10 + 14}px`;
         childContainer.appendChild(item);
       }
 
-      insertFolderStructure(childContainer, content, level + 1);
       parentElement.appendChild(childContainer);
 
       folderElement.addEventListener("click", (e) => {
@@ -142,6 +143,7 @@ function decorateChooserAsTree(menuEl) {
           contents.style.display = "none";
           if (arrow) arrow.textContent = ">";
         }
+        filter?.focus({ preventScroll: true });
       });
     }
   };

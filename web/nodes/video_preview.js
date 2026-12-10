@@ -1,4 +1,7 @@
 import { app } from "../../../scripts/app.js";
+import { SETTING_ENABLED, syncPreviewAvailability } from "./live_preview_panel.js";
+
+const SETTING_KEEP_STANDARD = "MXD.VideoPreviewKeepStandard";
 
 // Adds a global "preview any sampler as it renders" toggle, backed by
 // system/live_preview.py's general get_previewer hook. Writes its own
@@ -14,10 +17,20 @@ app.registerExtension({
 
     setup() {
         app.ui.settings.addSetting({
-            id: "MXD.VideoPreview",
+            id: SETTING_ENABLED,
             category: ["MXD", "Sampling", "Latent Previews"],
             name: "Display animated previews when sampling",
             tooltip: "Opt in to a live, playable preview for any sampler (Wan, LTX, images, etc.). Finished previews are saved to output/live_previews. Leave off to avoid all MXD preview decoding and saving overhead.",
+            type: "boolean",
+            defaultValue: false,
+            onChange: syncPreviewAvailability,
+        });
+
+        app.ui.settings.addSetting({
+            id: SETTING_KEEP_STANDARD,
+            category: ["MXD", "Sampling", "KSampler Live Preview"],
+            name: "Keep the normal KSampler live preview",
+            tooltip: "Show ComfyUI’s built-in preview on the sampler node alongside the MXD panel, when the selected preview method and model support it.",
             type: "boolean",
             defaultValue: false,
         });
@@ -36,8 +49,9 @@ app.registerExtension({
             const res = await originalGraphToPrompt.apply(this, args);
             if (res?.workflow) {
                 res.workflow.extra ??= {};
-                res.workflow.extra["MXD_latentpreview"] = app.ui.settings.getSettingValue("MXD.VideoPreview") === true;
+                res.workflow.extra["MXD_latentpreview"] = app.ui.settings.getSettingValue(SETTING_ENABLED) === true;
                 res.workflow.extra["MXD_latentpreviewrate"] = app.ui.settings.getSettingValue("MXD.VideoPreviewRate");
+                res.workflow.extra["MXD_keepstandardpreview"] = app.ui.settings.getSettingValue(SETTING_KEEP_STANDARD) === true;
             }
             return res;
         };
