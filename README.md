@@ -59,15 +59,13 @@ open ComfyUI Settings → `MXD` → `Sampling` and enable **Display animated
 previews when sampling**. It is off by default, so installing MaxedOut adds no
 preview decoding or saving overhead until you enable it.
 
-LTX 2.3 is supported through the tiny taeltx decoder. The model is downloaded
-to the configured VAE folder only when the feature is enabled and an LTX 2.3
-preview actually needs it.
+LTX 2.3 previews use a local taeltx decoder. Place its Safetensors file in a configured VAE or VAE Approx folder.
 
 ## Featured Nodes
 
 | Node | What it does |
 |---|---|
-| `Lora Loader MXD` | Based on rgthree Power LoRA Loader. Fixes copy/paste issues, surfaces useful info/remove buttons, and keeps local LoRA info files organized. |
+| `Lora Loader MXD` | Based on rgthree Power LoRA Loader. Fixes copy/paste issues and offers inline controls to toggle, remove, and adjust LoRAs. |
 | `Image Comparer MXD` | Compare original vs new images in-node and save the new result easily. |
 | `Video Comparer MXD` | Similar to Image Comparer but for video. |
 | `Flux Empty Latent Image MXD` / `ZIT Empty Latent Image MXD` / `SDXL Empty Latent Image MXD` | Resolution presets plus vertical toggle to avoid retyping the same sizes repeatedly. |

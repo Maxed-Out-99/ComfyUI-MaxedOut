@@ -8,7 +8,6 @@ from nodes import LoraLoader
 from .constants import get_category
 from .power_prompt_utils import get_lora_by_filename
 from .utils import FlexibleOptionalInputType, any_type
-from .server.utils_info import get_model_info_file_data
 from .log import log_node_warn
 
 NODE_NAME = "Lora Loader MXD"
@@ -191,24 +190,3 @@ class MxdPowerLoraLoader:
             lora_dict["strength_clip"] = lora["strengthTwo"]
           result.append(lora_dict)
     return result
-
-  @classmethod
-  def get_enabled_triggers_from_prompt_node(cls, prompt_node: dict, max_each: int = 1):
-    loras = [l["name"] for l in cls.get_enabled_loras_from_prompt_node(prompt_node)]
-    trained_words = []
-    for lora in loras:
-      info = get_model_info_file_data(lora, "loras", default={})
-      if not info or not info.keys():
-        log_node_warn(
-          NODE_NAME,
-          f"No info found for LoRA {lora} when grabbing triggers. Open the info dialog first.",
-        )
-        continue
-      if "trainedWords" not in info or not info["trainedWords"]:
-        log_node_warn(
-          NODE_NAME,
-          f"No trained words for LoRA {lora} when grabbing triggers.",
-        )
-        continue
-      trained_words += [w for wi in info["trainedWords"][:max_each] if (wi and (w := wi["word"]))]
-    return trained_words

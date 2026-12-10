@@ -23,13 +23,8 @@ enforces this.
   - `mxd_base_node.js` — `MxdBaseNode` / `MxdBaseServerNode` +
     `registerForOverride` machinery (how MXD classes replace the stock
     LiteGraph node class for a Python node).
-  - `mxd_dialog.js` → `mxd_dialog_info.js` — dialog base → model-info dialogs.
-    CSS is injected LAZILY: the first opened info dialog calls `injectCss` on
-    `mxd_dialog_base.css` (which `@import`s dialog/buttons/menu css) and
-    `mxd_dialog_model_info.css`. CSS must stay in `lib/` next to
-    `mxd_dialog_info.js` (paths derive from its `import.meta.url`).
-  - `mxd_api.js` / `mxd_model_info_service.js` / `mxd_model_row_widget.js` /
-    `mxd_smart_search.js` / `mxd_menu.js` / `mxd_svgs.js`.
+  - `mxd_dialog.js` — shared dialog and node help components.
+  - `mxd_api.js` / `mxd_smart_search.js` / `mxd_menu.js`.
 - **`nodes/`** — one extension file per node/feature. Each registers via
   `app.registerExtension` and targets Python node names in
   `beforeRegisterNodeDef` (names must match `NODE_CLASS_MAPPINGS` keys).

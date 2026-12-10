@@ -63,7 +63,6 @@ class PowerLoraLoaderWidget extends PowerLoraBaseWidget {
         this._value.strengthTwo = this._value.strength;
       }
     }
-    this.getLoraInfo();
   }
 
   get value() {
@@ -117,7 +116,6 @@ class PowerLoraLoaderWidget extends PowerLoraBaseWidget {
       height,
       value: strengthValue,
       direction: -1,
-      textColor: this.strengthTextColor(strengthValue),
     });
 
     this.hitAreas.strengthDec.bounds = leftArrow;
@@ -142,7 +140,6 @@ class PowerLoraLoaderWidget extends PowerLoraBaseWidget {
         height,
         value: this.value.strength ?? 1,
         direction: -1,
-        textColor: this.strengthTextColor(this.value.strength),
       });
       this.hitAreas.strengthDec.bounds = leftArrow2;
       this.hitAreas.strengthVal.bounds = text2;

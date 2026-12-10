@@ -4,8 +4,7 @@ Core ComfyUI has no preview for the LTXAV format used by LTX 2.3
 (latent_rgb_factors is None and there is no taesd_decoder_name), so stock
 ComfyUI shows nothing at all while an LTX 2.3 sampler runs. This module
 decodes latent frames with the tiny "taeltx" autoencoder instead. The taeltx
-model is auto-discovered in the vae / vae_approx model folders; if it isn't
-found it is downloaded to the configured vae model folder.
+model is discovered in the vae / vae_approx model folders.
 
 Two ways in, both landing on the same previewer:
   * automatic -- system/live_preview.py's get_previewer hook calls
@@ -27,14 +26,11 @@ ComfyUI-VideoHelperSuite, then modified by Maxed Out in 2026. See
 THIRD_PARTY_LICENSES.md and the repository-root LICENSE.
 """
 from __future__ import annotations
-import os
 import base64
 import time
-import urllib.error
-import urllib.request
 from io import BytesIO
 from PIL import Image
-from threading import Lock, Thread
+from threading import Thread
 
 import torch
 import torch.nn.functional as F
@@ -50,10 +46,6 @@ from ..shared.live_preview_output import save_preview, notify_saved
 
 _serv = server.PromptServer.instance
 
-_TAELTX_FILENAME = "taeltx2_3.safetensors"
-_TAELTX_URL = "https://huggingface.co/Kijai/LTX2.3_comfy/resolve/main/vae/taeltx2_3.safetensors?download=true"
-_TAELTX_DOWNLOAD_LOCK = Lock()
-
 # One taeltx instance per file, shared by every previewer. The automatic path
 # asks for it on every sampler run, and it is a few MB of weights -- reloading
 # it from disk each time would stall the start of every run for no reason.
@@ -65,60 +57,12 @@ def _find_taeltx_path(folder_paths):
             names = folder_paths.get_filename_list(folder)
         except Exception:
             continue
-        name = next((fn for fn in names if "taeltx" in fn.lower()), None)
+        name = next((fn for fn in names if "taeltx" in fn.lower() and fn.lower().endswith(".safetensors")), None)
         if name is not None:
             path = folder_paths.get_full_path(folder, name)
             if path:
                 return path
     return None
-
-
-def _download_taeltx(folder_paths):
-    try:
-        vae_dirs = folder_paths.get_folder_paths("vae")
-    except Exception as exc:
-        print(f"[MXD LTX preview] cannot find ComfyUI vae model folder: {exc}")
-        return None
-
-    if not vae_dirs:
-        print("[MXD LTX preview] cannot find ComfyUI vae model folder.")
-        return None
-
-    target_dir = vae_dirs[0]
-    target_path = os.path.join(target_dir, _TAELTX_FILENAME)
-    partial_path = f"{target_path}.part"
-
-    with _TAELTX_DOWNLOAD_LOCK:
-        if os.path.isfile(target_path):
-            return target_path
-
-        try:
-            os.makedirs(target_dir, exist_ok=True)
-            print(f"[MXD LTX preview] downloading {_TAELTX_FILENAME} to {target_path}")
-            request = urllib.request.Request(_TAELTX_URL, headers={"User-Agent": "ComfyUI-MaxedOut"})
-            with urllib.request.urlopen(request, timeout=120) as response, open(partial_path, "wb") as out:
-                while True:
-                    chunk = response.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    out.write(chunk)
-            if not os.path.isfile(partial_path) or os.path.getsize(partial_path) == 0:
-                raise RuntimeError("downloaded file is empty")
-            os.replace(partial_path, target_path)
-            try:
-                folder_paths.get_filename_list("vae")
-            except Exception:
-                pass
-            print(f"[MXD LTX preview] downloaded {_TAELTX_FILENAME}")
-            return target_path
-        except (OSError, RuntimeError, urllib.error.URLError) as exc:
-            try:
-                if os.path.exists(partial_path):
-                    os.remove(partial_path)
-            except OSError:
-                pass
-            print(f"[MXD LTX preview] failed to download {_TAELTX_FILENAME}: {exc}")
-            return None
 
 
 def _load_taeltx():
@@ -130,8 +74,6 @@ def _load_taeltx():
         return None
 
     path = _find_taeltx_path(folder_paths)
-    if not path:
-        path = _download_taeltx(folder_paths)
     if not path:
         return None
 

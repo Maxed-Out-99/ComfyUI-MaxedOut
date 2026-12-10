@@ -35,12 +35,6 @@ class MxdApi {
     return await r.json();
   }
 
-  async postJson(route, json) {
-    const body = new FormData();
-    body.append("json", JSON.stringify(json));
-    return await this.fetchJson(route, { method: "POST", body });
-  }
-
   getLoras(force = false) {
     if (!this.getLorasPromise || force) {
       this.getLorasPromise = this.fetchJson("/loras?format=details", { cache: "no-store" });
@@ -73,57 +67,6 @@ class MxdApi {
 
   getCheckpointList(force = false) {
     return this.getFilenames("checkpoints", force);
-  }
-
-  async fetchApiJsonOrNull(route, options) {
-    const response = await this.fetchJson(route, options);
-    if (response.status === 200 && response.data) {
-      return response.data || null;
-    }
-    return null;
-  }
-
-  async getModelsInfo(options) {
-    const params = new URLSearchParams();
-    if (options.files?.length) {
-      params.set("files", options.files.join(","));
-    }
-    if (options.light) {
-      params.set("light", "1");
-    }
-    if (options.format) {
-      params.set("format", options.format);
-    }
-    const path = `/${options.type}/info?` + params.toString();
-    return (await this.fetchApiJsonOrNull(path)) || [];
-  }
-
-  async refreshModelsInfo(options) {
-    const params = new URLSearchParams();
-    if (options.files?.length) {
-      params.set("files", options.files.join(","));
-    }
-    const path = `/${options.type}/info/refresh?` + params.toString();
-    return await this.fetchApiJsonOrNull(path);
-  }
-
-  async clearModelsInfo(options) {
-    const params = new URLSearchParams();
-    if (options.files?.length) {
-      params.set("files", options.files.join(","));
-    }
-    const path = `/${options.type}/info/clear?` + params.toString();
-    await this.fetchApiJsonOrNull(path);
-  }
-
-  async saveModelInfo(type, file, data) {
-    const body = new FormData();
-    body.append("json", JSON.stringify(data));
-    return await this.fetchApiJsonOrNull(`/${type}/info?file=${encodeURIComponent(file)}`, {
-      cache: "no-store",
-      method: "POST",
-      body,
-    });
   }
 
   fetchComfyApi(route, options) {

@@ -163,7 +163,7 @@ export const NODE_HELP = new Map(Object.entries({
     ],
     "Lora Loader MXD": [
         "Lora Loader MXD",
-        "Stack multiple LoRAs in one loader, with a row for each file. Based on rgthree’s Power LoRA Loader, it adds inline controls for model info and row removal.",
+        "Stack multiple LoRAs in one loader, with a row for each file. Based on rgthree’s Power LoRA Loader, it adds inline controls for row removal.",
         "Toggle a row off to see what that LoRA contributes while keeping its settings. Use Show Strengths to split the model and CLIP strengths. For a model-only workflow, leave CLIP disconnected.",
     ],
     "Krea2EditModelPatchMXD": [

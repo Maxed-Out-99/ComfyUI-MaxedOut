@@ -18,7 +18,6 @@ import { MxdBaseServerNode } from "../lib/mxd_base_node.js";
 import { mxdRuntime } from "../lib/mxd_runtime.js";
 import { addConnectionLayoutSupport } from "../lib/mxd_utils.js";
 import {
-  drawInfoIcon,
   drawNumberWidgetPart,
   drawRoundedRectangle,
   drawTogglePart,
@@ -34,8 +33,6 @@ import { mxdApi } from "../lib/mxd_api.js";
 import { nodeDrawWidth, redrawWidget, redrawWidgets } from "../lib/mxd_nodes2.js";
 import { showLoraChooser } from "../lib/mxd_utils_menu.js";
 import { moveArrayItem, removeArrayItem } from "../lib/mxd_shared_utils.js";
-import { MxdLoraInfoDialog } from "../lib/mxd_dialog_info.js";
-import { LORA_INFO_SERVICE } from "../lib/mxd_model_info_service.js";
 
 export const PROP_LABEL_SHOW_STRENGTHS = "Show Strengths";
 export const PROP_LABEL_SHOW_STRENGTHS_STATIC = `@${PROP_LABEL_SHOW_STRENGTHS}`;
@@ -266,11 +263,6 @@ export class MxdPowerLoraLoaderBase extends MxdBaseServerNode {
       const canMoveDown = !!this.widgets[index + 1]?.name?.startsWith("lora_");
       const menuItems = [
         {
-          content: `Show Info`,
-          callback: () => widget.showLoraInfoDialog(),
-        },
-        null,
-        {
           content: `${widget.value.on ? "Disable" : "Enable"}`,
           callback: () => {
             widget.value.on = !widget.value.on;
@@ -425,19 +417,16 @@ export class PowerLoraLoaderHeaderWidget extends MxdBaseWidget {
   }
 }
 
-// Single-strength lora row: toggle | name | [info] | [x] | strength.
+// Single-strength lora row: toggle | name | [x] | strength.
 // The dual model/clip variant in power_lora_loader.js extends this.
 export class PowerLoraBaseWidget extends MxdBaseWidget {
   constructor(name) {
     super(name);
     this.type = "custom";
     this.haveMouseMovedStrength = false;
-    this.loraInfoPromise = null;
-    this.loraInfo = null;
     this.hitAreas = {
       toggle: { bounds: [0, 0], onDown: this.onToggleDown },
       lora: { bounds: [0, 0], onClick: this.onLoraClick },
-      info: { bounds: [0, 0], onDown: this.onInfoDown },
       remove: { bounds: [0, 0], onDown: this.onRemoveDown },
       strengthDec: { bounds: [0, 0], onClick: this.onStrengthDecDown },
       strengthVal: { bounds: [0, 0], onClick: this.onStrengthValUp },
@@ -456,7 +445,6 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
     if (typeof this._value !== "object") {
       this._value = { ...this.newDefaultValue() };
     }
-    this.getLoraInfo();
   }
 
   get value() {
@@ -465,7 +453,6 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
 
   setLora(lora) {
     this._value.lora = lora;
-    this.getLoraInfo();
     redrawWidget(this);
   }
 
@@ -481,32 +468,9 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
     return posX;
   }
 
-  strengthTextColor(strengthValue) {
-    if (this.loraInfo?.strengthMax != null && strengthValue > this.loraInfo?.strengthMax) {
-      return "#c66";
-    }
-    if (this.loraInfo?.strengthMin != null && strengthValue < this.loraInfo?.strengthMin) {
-      return "#c66";
-    }
-    return undefined;
-  }
-
-  // Draws the info icon (when a lora is set), the remove button, and the
-  // lora name, right-to-left starting at rposX. Returns nothing; sets bounds.
+  // Draw the remove button and LoRA name, starting from the right.
   drawIconsAndName(ctx, node, posX, posY, height, rposX, innerMargin, midY) {
-    const showInfoIcon = this.value?.lora && this.value?.lora !== "None";
-    const infoIconSize = height * 0.66;
-    const infoWidth = infoIconSize + innerMargin + innerMargin;
-    if (showInfoIcon) {
-      rposX -= innerMargin;
-      drawInfoIcon(ctx, rposX - infoIconSize, posY + (height - infoIconSize) / 2, infoIconSize);
-      this.hitAreas.info.bounds = [rposX - infoIconSize, infoWidth];
-      rposX = rposX - infoIconSize - innerMargin;
-    } else {
-      this.hitAreas.info.bounds = [0, -1];
-    }
-
-    const actionIconSize = infoIconSize;
+    const actionIconSize = height * 0.66;
     const actionWidth = actionIconSize + innerMargin;
     const drawAction = (key, label, color = LiteGraph.WIDGET_TEXT_COLOR) => {
       rposX -= actionWidth;
@@ -568,7 +532,6 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
       height,
       value: strengthValue,
       direction: -1,
-      textColor: this.strengthTextColor(strengthValue),
     });
 
     this.hitAreas.strengthDec.bounds = leftArrow;
@@ -597,12 +560,6 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
     return true;
   }
 
-  onInfoDown(event, pos, node) {
-    this.showLoraInfoDialog();
-    this.cancelMouseDown();
-    return true;
-  }
-
   onRemoveDown(event, pos, node) {
     removeArrayItem(node.widgets, this);
     redrawWidgets(node);
@@ -614,8 +571,6 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
     showLoraChooser(event, (value) => {
       if (typeof value === "string") {
         this.value.lora = value;
-        this.loraInfo = null;
-        this.getLoraInfo();
       }
       node.setDirtyCanvas(true, true);
       redrawWidget(this);
@@ -658,40 +613,10 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
     this.haveMouseMovedStrength = false;
   }
 
-  showLoraInfoDialog() {
-    if (!this.value.lora || this.value.lora === "None") {
-      return;
-    }
-    const infoDialog = new MxdLoraInfoDialog(this.value.lora).show();
-    infoDialog.addEventListener("close", (e) => {
-      if (e.detail.dirty) {
-        this.getLoraInfo(true);
-      }
-    });
-  }
-
   stepStrength(direction) {
     let step = 0.05;
     let strength = (this.value.strength ?? 1) + step * direction;
     this.value.strength = Math.round(strength * 100) / 100;
     redrawWidget(this);
-  }
-
-  getLoraInfo(force = false) {
-    if (!this.loraInfoPromise || force == true) {
-      let promise;
-      if (this.value.lora && this.value.lora != "None") {
-        promise = LORA_INFO_SERVICE.getInfo(this.value.lora, force, true);
-      } else {
-        promise = Promise.resolve(null);
-      }
-      // Arrives asynchronously and decides the out-of-range strength color.
-      this.loraInfoPromise = promise.then((v) => {
-        this.loraInfo = v;
-        redrawWidget(this);
-        return v;
-      });
-    }
-    return this.loraInfoPromise;
   }
 }
