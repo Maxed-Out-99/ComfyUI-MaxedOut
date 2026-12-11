@@ -41,11 +41,6 @@ enforces this.
     A toggled-on node only drives the loop if it would actually execute:
     not muted/bypassed, and wired forward into an output node. Otherwise a
     stray disconnected loader would multiply the queue for nothing.
-  - `prompt_spellcheck.js` — right-click spelling suggestions in any prompt
-    textarea, using the vendored dictionary in `vendor/spellcheck/`. Also
-    ships standalone as the Spell-Check-MXD pack; both copies claim the shared
-    `window.__mxdPromptSpellcheckActive` flag so installing both attaches it
-    once. If you rename that flag, rename it in BOTH repos.
   - `video_preview.js` / `live_preview_panel.js` — disabled-by-default animated
     sampler previews and the persistent docked preview panel. The frontend
     writes per-queue flags consumed by `system/live_preview.py`; LTX 2.3 falls
@@ -53,9 +48,6 @@ enforces this.
 
 - **`vendor/zip_loader/`** — vendored drag-drop zip workflow importer +
   bundled `jszip.min.js` (never lint/format the min file).
-- **`vendor/spellcheck/`** — vendored `nspell` browser bundle and English
-  Hunspell dictionary used by `nodes/prompt_spellcheck.js` for fully offline
-  right-click spelling suggestions in prompt textareas.
 
 ## Conventions
 

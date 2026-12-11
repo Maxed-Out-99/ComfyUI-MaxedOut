@@ -75,7 +75,6 @@ LTX 2.3 previews use a local taeltx decoder. Place its Safetensors file in a con
 | `Krea2 2 Img Edit MXD` | Edits a base image using a second image as an appearance reference. |
 | `Krea2 Img Edit Prompt MXD` / `Krea2 2 Img Edit Prompt MXD` | Grounded prompt encoding with one image or Base/Ref images, matching the edit nodes. Both use a fixed 768px grounding limit. |
 | `Krea 2 Edit MXD` | The original model patch node is retained for published workflows. The separate grounded prompt encoder is named `Krea2 Edit Prompt MXD`. No separate custom-node pack is required; download model weights separately. |
-| Prompt spellcheck | Right-click a misspelled word in any prompt box for suggestions. Works offline, no node to add. |
 
 Krea image editors output a model and `source_latent`; prompt encoding, sampling,
 and VAE decoding remain separate. `source_latent` always comes from the first
@@ -96,7 +95,7 @@ only what you want. Nothing below is required.
 | Pack | What it is |
 |---|---|
 | [Prompt-Library-MXD](https://github.com/Maxed-Out-99/Prompt-Library-MXD) | Save named prompt snippets by category and pull them in by name, or let a wildcard pick one at random. |
-| [Spell-Check-MXD](https://github.com/Maxed-Out-99/Spell-Check-MXD) | The prompt spellchecker on its own, if you don't want the rest of this pack. Safe to install alongside — it won't double up. |
+| [Spell-Check-MXD](https://github.com/Maxed-Out-99/Spell-Check-MXD) | Optional offline spelling suggestions for prompt boxes. |
 | [Smart-Model-Loaders-MXD](https://github.com/Maxed-Out-99/Smart-Model-Loaders-MXD) | Loader nodes that accept safetensors or GGUF in the same slot. Only needed if you actually use GGUF quants. |
 
 ## Free Workflows
