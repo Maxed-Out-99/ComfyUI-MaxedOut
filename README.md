@@ -20,7 +20,6 @@ My main goal is to make existing nodes easier to use in the day-to-day especiall
 - Time-saving presets for common resolutions.
 - Image/Video Comparer nodes with easy save.
 - Advanced Wan 2.2 nodes for my Patreon exclusive workflows.
-- Optional animated sampler previews in a dockable panel.
 
 ## Install
 
@@ -47,19 +46,8 @@ Set it any one of these ways:
 
 - **ComfyUI Settings panel** (easiest): Settings → `MXD` → `Model Storage` → set *Root Folder*, then restart ComfyUI.
 - **Config file**: copy `model_storage_config.json.example` to `model_storage_config.json` in this repo's folder and set `model_storage_root`. This file is gitignored, so it's yours to keep.
-- **Environment variable**: set `MAXEDOUT_MODEL_STORAGE` to the folder path before launching ComfyUI.
 
-Leave all three unset and nothing changes -- this is entirely opt-in.
-
-## Live Sampling Previews
-
-MaxedOut can animate image and video latents while any KSampler-family node is
-running, then keep the finished preview in a docked panel. This is opt-in:
-open ComfyUI Settings → `MXD` → `Sampling` and enable **Display animated
-previews when sampling**. It is off by default, so installing MaxedOut adds no
-preview decoding or saving overhead until you enable it.
-
-LTX 2.3 previews use a local taeltx decoder. Place its Safetensors file in a configured VAE or VAE Approx folder.
+Model storage auto-registration is opt-in.
 
 ## Featured Nodes
 

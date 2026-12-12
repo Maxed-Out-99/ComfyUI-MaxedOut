@@ -2,11 +2,10 @@ r"""Auto-register every subfolder of a user-configured model storage root
 with folder_paths, the same way ComfyUI/models/<type> works.
 
 The root is resolved in this order (first hit wins):
-  1. MAXEDOUT_MODEL_STORAGE environment variable
-  2. model_storage_config.json at the repo root (gitignored -- copy
+  1. model_storage_config.json at the repo root (gitignored -- copy
      model_storage_config.json.example to create your own, it never gets
      committed)
-  3. The "MXD > Model Storage > Root Folder" setting in the ComfyUI
+  2. The "MXD > Model Storage > Root Folder" setting in the ComfyUI
      settings panel (web/nodes/model_storage_settings.js). Takes effect on
      the next server restart since folder registration happens at import
      time.
@@ -27,10 +26,6 @@ except ImportError:
 # where users have always placed it — keep that path stable across refactors.
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CONFIG_PATH = os.path.join(_REPO_ROOT, "model_storage_config.json")
-
-
-def _root_from_env():
-    return os.environ.get("MAXEDOUT_MODEL_STORAGE") or None
 
 
 def _root_from_config_file():
@@ -60,7 +55,7 @@ def _root_from_comfyui_settings():
 
 
 def _resolve_model_storage_root():
-    for source in (_root_from_env, _root_from_config_file, _root_from_comfyui_settings):
+    for source in (_root_from_config_file, _root_from_comfyui_settings):
         root = source()
         if root:
             return root

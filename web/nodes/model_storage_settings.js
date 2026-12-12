@@ -1,7 +1,7 @@
 import { app } from "../../../scripts/app.js";
 
 // Exposes the model storage auto-register root as a ComfyUI setting, as an
-// alternative to MAXEDOUT_MODEL_STORAGE / model_storage_config.json for
+// alternative to model_storage_config.json for
 // people who'd rather not touch a config file. Purely a convenience UI --
 // the actual registration happens at import time in
 // system/model_paths.py, which reads this setting back out of

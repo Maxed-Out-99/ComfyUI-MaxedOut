@@ -41,14 +41,6 @@ enforces this.
     A toggled-on node only drives the loop if it would actually execute:
     not muted/bypassed, and wired forward into an output node. Otherwise a
     stray disconnected loader would multiply the queue for nothing.
-  - `video_preview.js` / `live_preview_panel.js` — disabled-by-default animated
-    sampler previews and the persistent docked preview panel. The frontend
-    writes per-queue flags consumed by `system/live_preview.py`; LTX 2.3 falls
-    back to the tiny decoder in `nodes/ltx/preview.py`.
-
-- **`vendor/zip_loader/`** — vendored drag-drop zip workflow importer +
-  bundled `jszip.min.js` (never lint/format the min file).
-
 ## Conventions
 
 - Imports of `../../../scripts/app.js` (and api.js/ui.js/widgets.js) are
