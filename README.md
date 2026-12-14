@@ -75,6 +75,10 @@ two-image editor uses freer placement for its Ref input. The prompt encoder keep
 title is `Krea2 Edit Prompt MXD`, and its legacy grounding control is retained for existing workflows. The new
 one/two-image prompt nodes use a fixed 768px limit; this does not set output size.
 
+## Run Folder
+
+The WAN latent loaders use Personal-MXD to queue a run for each file in the selected folder. Install Personal-MXD to use the existing `run_folder` toggle.
+
 ## Companion Packs
 
 Some things that used to live in here now ship separately, so you can install

@@ -1,6 +1,6 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
-import { getResolver, wait } from "./mxd_shared_utils.js";
+import { getResolver } from "./mxd_shared_utils.js";
 import { MxdHelpDialog } from "./mxd_dialog.js";
 const oldApiGetNodeDefs = api.getNodeDefs;
 api.getNodeDefs = async function () {
@@ -442,67 +442,6 @@ function getTypeFromSlot(slot, dir, skipSelf = false) {
         }
     }
     return null;
-}
-export async function replaceNode(existingNode, typeOrNewNode, inputNameMap) {
-    const existingCtor = existingNode.constructor;
-    const newNode = typeof typeOrNewNode === "string" ? LiteGraph.createNode(typeOrNewNode) : typeOrNewNode;
-    if (existingNode.title != existingCtor.title) {
-        newNode.title = existingNode.title;
-    }
-    newNode.pos = [...existingNode.pos];
-    newNode.properties = { ...existingNode.properties };
-    const oldComputeSize = [...existingNode.computeSize()];
-    const oldSize = [
-        existingNode.size[0] === oldComputeSize[0] ? null : existingNode.size[0],
-        existingNode.size[1] === oldComputeSize[1] ? null : existingNode.size[1],
-    ];
-    let setSizeIters = 0;
-    const setSizeFn = () => {
-        const newComputesize = newNode.computeSize();
-        newNode.size[0] = Math.max(oldSize[0] || 0, newComputesize[0]);
-        newNode.size[1] = Math.max(oldSize[1] || 0, newComputesize[1]);
-        setSizeIters++;
-        if (setSizeIters > 10) {
-            requestAnimationFrame(setSizeFn);
-        }
-    };
-    setSizeFn();
-    const links = [];
-    const graph = existingNode.graph || app.graph;
-    for (const [index, output] of existingNode.outputs.entries()) {
-        for (const linkId of output.links || []) {
-            const link = graph.links[linkId];
-            if (!link)
-                continue;
-            const targetNode = graph.getNodeById(link.target_id);
-            links.push({ node: newNode, slot: output.name, targetNode, targetSlot: link.target_slot });
-        }
-    }
-    for (const [index, input] of existingNode.inputs.entries()) {
-        const linkId = input.link;
-        if (linkId) {
-            const link = graph.links[linkId];
-            const originNode = graph.getNodeById(link.origin_id);
-            links.push({
-                node: originNode,
-                slot: link.origin_slot,
-                targetNode: newNode,
-                targetSlot: (inputNameMap === null || inputNameMap === void 0 ? void 0 : inputNameMap.has(input.name))
-                    ? inputNameMap.get(input.name)
-                    : input.name || index,
-            });
-        }
-    }
-    graph.add(newNode);
-    await wait();
-    for (const link of links) {
-        link.node.connect(link.slot, link.targetNode, link.targetSlot);
-    }
-    await wait();
-    graph.remove(existingNode);
-    newNode.size = newNode.computeSize();
-    newNode.setDirtyCanvas(true, true);
-    return newNode;
 }
 export function getOriginNodeByLink(linkId) {
     let node = null;

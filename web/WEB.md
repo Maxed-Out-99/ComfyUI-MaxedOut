@@ -24,7 +24,7 @@ enforces this.
     `registerForOverride` machinery (how MXD classes replace the stock
     LiteGraph node class for a Python node).
   - `mxd_dialog.js` — shared dialog and node help components.
-  - `mxd_api.js` / `mxd_smart_search.js` / `mxd_menu.js`.
+  - `mxd_api.js` / `mxd_smart_search.js`.
 - **`nodes/`** — one extension file per node/feature. Each registers via
   `app.registerExtension` and targets Python node names in
   `beforeRegisterNodeDef` (names must match `NODE_CLASS_MAPPINGS` keys).
@@ -35,12 +35,8 @@ enforces this.
     that work. Serialization shapes are frozen (see the AGENTS.md contract).
   - `better_combos.js` — folder-tree/grid combo display for the MXD latent
     loaders (adapted from pysssss; scoped to MXD nodes only; keeps its BOM).
-  - `run_folder.js` — wraps `app.queuePrompt` for multi-run loops driven by
-    the `run_folder` toggle on folder loaders (uses `/mxd/latents/files`).
-    All active nodes advance together in one pass.
-    A toggled-on node only drives the loop if it would actually execute:
-    not muted/bypassed, and wired forward into an output node. Otherwise a
-    stray disconnected loader would multiply the queue for nothing.
+  - Run Folder for WAN latent pickers is provided by Personal-MXD.
+
 ## Conventions
 
 - Imports of `../../../scripts/app.js` (and api.js/ui.js/widgets.js) are
