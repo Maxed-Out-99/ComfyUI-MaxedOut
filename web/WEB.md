@@ -37,6 +37,9 @@ enforces this.
     loaders (adapted from pysssss; scoped to MXD nodes only; keeps its BOM).
   - Run Folder for WAN latent pickers is provided by Personal-MXD.
 
+  - `video_preview.js` and `live_preview_panel.js` provide optional animated
+    sampler previews and the docked panel. LTX 2.3 uses a local taeltx decoder.
+
 ## Conventions
 
 - Imports of `../../../scripts/app.js` (and api.js/ui.js/widgets.js) are

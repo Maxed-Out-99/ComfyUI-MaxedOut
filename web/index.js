@@ -17,6 +17,8 @@ import './nodes/power_lora_loader.js';
 import './nodes/wan22_video_prep.js';
 import './nodes/load_video_batch.js';
 import './nodes/model_storage_settings.js';
+import './nodes/video_preview.js';
+import './nodes/live_preview_panel.js';
 import './nodes/mxd_label.js';
 import './nodes/node_help_content.js';
 import './nodes/node_help.js';
