@@ -30,6 +30,7 @@ import {
   MxdDividerWidget,
 } from "../lib/mxd_utils_widgets.js";
 import { mxdApi } from "../lib/mxd_api.js";
+import { showLoraMetadata } from "../lib/mxd_lora_info.js";
 import { nodeDrawWidth, redrawWidget, redrawWidgets } from "../lib/mxd_nodes2.js";
 import { showLoraChooser } from "../lib/mxd_utils_menu.js";
 import { moveArrayItem, removeArrayItem } from "../lib/mxd_shared_utils.js";
@@ -417,7 +418,7 @@ export class PowerLoraLoaderHeaderWidget extends MxdBaseWidget {
   }
 }
 
-// Single-strength lora row: toggle | name | [x] | strength.
+// Single-strength lora row: toggle | name | [info] | [x] | strength.
 // The dual model/clip variant in power_lora_loader.js extends this.
 export class PowerLoraBaseWidget extends MxdBaseWidget {
   constructor(name) {
@@ -427,6 +428,7 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
     this.hitAreas = {
       toggle: { bounds: [0, 0], onDown: this.onToggleDown },
       lora: { bounds: [0, 0], onClick: this.onLoraClick },
+      info: { bounds: [0, -1], onDown: this.onInfoDown },
       remove: { bounds: [0, 0], onDown: this.onRemoveDown },
       strengthDec: { bounds: [0, 0], onClick: this.onStrengthDecDown },
       strengthVal: { bounds: [0, 0], onClick: this.onStrengthValUp },
@@ -468,7 +470,7 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
     return posX;
   }
 
-  // Draw the remove button and LoRA name, starting from the right.
+  // Draw the row actions and LoRA name, starting from the right.
   drawIconsAndName(ctx, node, posX, posY, height, rposX, innerMargin, midY) {
     const actionIconSize = height * 0.66;
     const actionWidth = actionIconSize + innerMargin;
@@ -492,6 +494,11 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
     };
 
     drawAction("remove", "x", "#d88");
+    if (this.value?.lora?.endsWith?.(".safetensors")) {
+      drawAction("info", "i");
+    } else {
+      this.hitAreas.info.bounds = [0, -1];
+    }
 
     const loraWidth = rposX - posX;
     ctx.fillStyle = LiteGraph.WIDGET_TEXT_COLOR;
@@ -557,6 +564,14 @@ export class PowerLoraBaseWidget extends MxdBaseWidget {
     // The header's toggle-all reflects every row, so repaint the whole node.
     redrawWidgets(node);
     this.cancelMouseDown();
+    return true;
+  }
+
+  onInfoDown() {
+    const filename = this.value?.lora;
+    if (typeof filename !== "string" || !filename.endsWith(".safetensors")) return false;
+    this.cancelMouseDown();
+    void showLoraMetadata(filename);
     return true;
   }
 

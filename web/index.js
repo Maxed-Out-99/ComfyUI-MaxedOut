@@ -8,6 +8,7 @@ import './lib/mxd_utils_menu.js';
 import './lib/mxd_utils.js';
 import './lib/mxd_base_node.js';
 import './lib/mxd_dialog.js';
+import './lib/mxd_lora_info.js';
 import './lib/mxd_api.js';
 import './lib/mxd_smart_search.js';
 import './nodes/better_combos.js';
